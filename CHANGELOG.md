@@ -5,9 +5,4 @@ sentence beside it.
 
 ## Unreleased
 
-- First version.
-
-## BUGS
-
-- The template's lag check guards the CI pin, not this file; a change that matters to a user of
-  the crate belongs in a release line here.
+- Add `pci_bus_resource_allocator` (provisional name) with the window types `ResourceWindow` and `ResourceSpace`. Add `RangeLedger`, which records assigned ranges, refuses overlaps and allocates the highest aligned block of a pool.
