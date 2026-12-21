@@ -1,0 +1,25 @@
+# `doc_markdown` asks for backticks around anything that looks like an identifier. Each `Name:`
+# line in a doc comment records a minting decision in the words the decision used, including the
+# names that were considered and not chosen and the names of items in other crates, so backticks
+# would change the recorded text. Each word below appears in a `Name:` line. `".."` extends clippy's
+# defaults instead of replacing them.
+doc-valid-idents = [
+    "..",
+    "AddressRange",
+    "AddressSpace",
+    "AllocationTable",
+    "BarSpace",
+    "BaseAddressRegister::base_physical_address",
+    "BaseAddressRegister::size_bytes",
+    "BaseAddressRegisterSpace::Io",
+    "BaseAddressRegisterSpace::Memory",
+    "BridgeMemoryWindow::limit_physical_address",
+    "RangeArena",
+    "alignment_bytes",
+    "allocate_top_down",
+    "pci_bus_planner",
+    "pci_bus_resource_allocator",
+    "pci_configuration_space",
+    "pci_resource_allocator",
+    "size_bytes",
+]

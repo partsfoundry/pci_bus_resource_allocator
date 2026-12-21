@@ -1,0 +1,21 @@
+Falsifies `pci_bus_resource_allocator::verification::range_ledger_allocation_is_inside_and_clear`.
+
+The defect: `RangeLedger::allocate_top_down` stops rounding the candidate base down to a multiple of the alignment and takes the highest base that fits. A pool whose end is already aligned still allocates correctly, but any other pool returns a base that is not a multiple of the requested alignment.
+
+Expected to fail: the harness's check that the returned base is a multiple of the alignment.
+
+Region: 1 src/ledger.rs RangeLedger::allocate_top_down sha256:7c82f89758d2539c187f03c11f4e92f855f3d3615a8d78110c81d4f18e6ce014
+
+diff --git a/src/ledger.rs b/src/ledger.rs
+index 6ab18df..76a97cf 100644
+--- a/src/ledger.rs
++++ b/src/ledger.rs
+@@ -154,7 +154,7 @@
+                 return Err(RangeLedgerError::NoSpace);
+             }
+             let highest_base = limit - (size_bytes - 1);
+-            let base = highest_base & !(alignment_bytes - 1);
++            let base = highest_base;
+             if base < pool_base {
+                 return Err(RangeLedgerError::NoSpace);
+             }

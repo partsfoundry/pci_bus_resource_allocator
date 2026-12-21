@@ -3,3 +3,4 @@
 # nobody says its expansion). A line without a reason is refused. Plurals with `s` or `es` follow.
 #
 # lba  the specifications and every reader say LBA
+prefetchable  the PCI-to-PCI Bridge Architecture Specification spells the window "prefetchable memory"
