@@ -1,0 +1,41 @@
+[package]
+name = "pci_bus_resource_allocator"
+version = "0.1.0-pre.1"
+edition = "2024"
+rust-version = "1.88"
+description = "PCI bus resource allocation as pure planning: memory and I/O windows, bus numbers behind bridges and the bridge windows that cover them"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/partsfoundry/pci_bus_resource_allocator"
+readme = "README.md"
+documentation = "https://docs.rs/pci_bus_resource_allocator"
+include = [
+    "/src/**",
+    "/Cargo.toml",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE-MIT",
+    "/LICENSE-APACHE",
+]
+keywords = ["no-std", "pci", "kani"]
+categories = ["no-std", "embedded", "hardware-support"]
+publish = false     # held until the maintainers decide the first release
+
+# A pure planner over sized PCI base address registers, bridge windows and bus numbers: it reads
+# no register and writes none, allocates nothing and keeps its own range ledger. The caller sizes
+# the windows through pci_configuration_space, asks for a plan, and applies the ordered writes.
+
+[lints.rust]
+# `cfg(kani)` is set by the Kani model checker, which proves this crate's harnesses.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+unsafe_op_in_unsafe_fn = "warn"
+missing_docs = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+cast_ptr_alignment = "warn"
+ptr_as_ptr = "warn"
+semicolon_if_nothing_returned = "warn"
+manual_let_else = "warn"
+doc_markdown = "warn"
+
+[dependencies]
