@@ -26,7 +26,10 @@ jobs:
     uses: partsfoundry/crate-workflows/.github/workflows/check.yml@17ebcb54a2e5753b2d88722a54f73d792afe1f85 # v35
     with:
       # Bare-metal targets the crate builds for, space-separated; empty for a host-only crate.
-      targets: ''
+      targets: aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf x86_64-unknown-none
       # Features that cannot be combined, space-separated, left out of the all-features clippy pass.
       # Empty lints with every feature, the strict default; list a feature only with the reason beside it.
       exclude-features: ''
+      # The manifest carries `publish = false` until the crate's first release, and the template's
+      # `unpublished-crate` settings profile covers a Rust library that has not reached crates.io.
+      allow-unpublished: true

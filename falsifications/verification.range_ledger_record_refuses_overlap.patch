@@ -1,0 +1,21 @@
+Falsifies `pci_bus_resource_allocator::verification::range_ledger_record_refuses_overlap`.
+
+The defect: `RangeLedger::record` drops its overlap comparison, so a range that overlaps a recorded range is appended instead of refused. Every test that records disjoint ranges still passes, but two recorded ranges now share addresses and the refusal never names the range it overlaps.
+
+Expected to fail: the harness's check that a request overlapping an earlier accepted window returns `Overlaps` naming that window.
+
+Region: 1 src/ledger.rs RangeLedger::record sha256:fae03fde68d02932484eda2fa3f23004abb412a1f529c9ed3a326ce1c6e0ac79
+
+diff --git a/src/ledger.rs b/src/ledger.rs
+index 6ab18df..f8ea8da 100644
+--- a/src/ledger.rs
++++ b/src/ledger.rs
+@@ -108,7 +108,7 @@
+     ///
+     /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. The verb for recording an assigned range; a second placement that overlaps it is refused.
+     pub fn record(&mut self, range: ResourceWindow) -> Result<(), RangeLedgerError> {
+-        if let Some(existing) = self.first_overlap(&range) {
++        if let Some(existing) = self.first_overlap(&range).filter(|_| false) {
+             return Err(RangeLedgerError::Overlaps {
+                 existing,
+                 requested: range,

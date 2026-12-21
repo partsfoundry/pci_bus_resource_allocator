@@ -5,7 +5,7 @@ sentence beside it.
 
 ## Unreleased
 
-- First version.
+- Add `pci_bus_resource_allocator` (provisional name) with the window types `ResourceWindow` and `ResourceSpace`. Add `RangeLedger`, which records assigned ranges, refuses overlaps and allocates the highest aligned block of a pool.
 
 ## BUGS
 
