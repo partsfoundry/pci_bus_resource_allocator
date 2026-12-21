@@ -31,8 +31,8 @@ fn range_ledger_record_refuses_overlap() {
     for _ in 0..3 {
         let requested = any_window();
         let mut first = None;
-        for index in 0..recorded_count {
-            let earlier: ResourceWindow = recorded[index].unwrap();
+        for earlier in recorded.iter().take(recorded_count) {
+            let earlier: ResourceWindow = earlier.unwrap();
             if first.is_none() && earlier.overlaps(&requested) {
                 first = Some(earlier);
             }

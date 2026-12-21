@@ -113,6 +113,8 @@ The recorder writes each hunk's `Region:` line and replays the harness.
 
 - `RangeLedger` checks overlap only against the ranges recorded in its own storage, so two ledgers
   over the same address space do not see each other.
+- A caller cannot read back the ranges a ledger holds, so a caller that needs them keeps its own
+  copy.
 - The crate holds the window types and the range ledger only; it does not yet plan a bus.
 
 ## Minimum Rust version
