@@ -335,3 +335,24 @@ fn the_error_implements_core_error() {
     fn assert_error<T: core::error::Error>() {}
     assert_error::<RangeLedgerError>();
 }
+
+#[test]
+fn allocation_ends_the_next_candidate_just_below_the_blocking_range() {
+    let mut storage = [None; 2];
+    let mut ledger = RangeLedger::new(&mut storage);
+    let pool = window(0x1000, 0x1000);
+    ledger.record(window(0x1e00, 0x200)).unwrap();
+    let got = ledger.allocate_top_down(pool, 0x100, 1).unwrap();
+    assert_eq!(got, window(0x1d00, 0x100));
+}
+
+#[test]
+fn a_request_larger_than_the_pool_limit_is_refused_without_underflow() {
+    let mut storage = [None; 2];
+    let mut ledger = RangeLedger::new(&mut storage);
+    let pool = window(0x1000, 0x100);
+    assert_eq!(
+        ledger.allocate_top_down(pool, 0x2000, 1),
+        Err(RangeLedgerError::NoSpace)
+    );
+}
