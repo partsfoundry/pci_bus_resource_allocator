@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use crate::{ResourceSpace, ResourceWindow};
 
-fn window(base: u64, size: u64) -> ResourceWindow {
-    ResourceWindow::new(base, size).unwrap()
+fn window(base_bus_address: u64, size: u64) -> ResourceWindow {
+    ResourceWindow::new(base_bus_address, size).unwrap()
 }
 
 #[test]
@@ -21,24 +21,24 @@ fn an_end_past_the_address_space_is_refused() {
 #[test]
 fn a_window_ending_at_the_top_is_accepted() {
     let top = window(u64::MAX, 1);
-    assert_eq!(top.limit_physical_address(), u64::MAX);
+    assert_eq!(top.limit_bus_address(), u64::MAX);
     let wide = window(0, u64::MAX);
-    assert_eq!(wide.limit_physical_address(), u64::MAX - 1);
+    assert_eq!(wide.limit_bus_address(), u64::MAX - 1);
     let last_page = window(u64::MAX - 0xfff, 0x1000);
-    assert_eq!(last_page.limit_physical_address(), u64::MAX);
+    assert_eq!(last_page.limit_bus_address(), u64::MAX);
 }
 
 #[test]
 fn the_base_and_size_return_what_was_given() {
     let made = window(0x4000, 0x200);
-    assert_eq!(made.base_physical_address(), 0x4000);
+    assert_eq!(made.base_bus_address(), 0x4000);
     assert_eq!(made.size_bytes(), 0x200);
 }
 
 #[test]
 fn the_limit_is_base_plus_size_minus_one() {
-    assert_eq!(window(0x4000, 0x200).limit_physical_address(), 0x41ff);
-    assert_eq!(window(7, 1).limit_physical_address(), 7);
+    assert_eq!(window(0x4000, 0x200).limit_bus_address(), 0x41ff);
+    assert_eq!(window(7, 1).limit_bus_address(), 7);
 }
 
 #[test]

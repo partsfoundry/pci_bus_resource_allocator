@@ -3,11 +3,16 @@
 //! The ledger decides where a Peripheral Component Interconnect (PCI) function's address range
 //! goes, so the properties proved are the ones a wrong placement would break: a recorded range
 //! never overlaps another, an allocation lies inside its pool, is aligned and is clear of what was
-//! recorded, and a window never wraps past the top of the address space. Each harness bounds its
+//! recorded, and a window never wraps past the top of the address space. Each ledger harness bounds its
 //! ledger to a few slots so the model checker finishes; the candidate search is bounded by the
-//! number of recorded ranges plus one, which the loop bound in the source states.
+//! number of recorded ranges plus one, which the loop bound in the source states. The topology
+//! harness proves the property a walk of the buses depends on: what the link checks accept is one
+//! tree, so following parent links ends at the root bus.
+
+use pci_configuration_space::BusDeviceFunction;
 
 use super::*;
+use crate::topology::check_links;
 
 /// Any window the constructor accepts.
 fn any_window() -> ResourceWindow {
@@ -84,12 +89,13 @@ fn range_ledger_allocation_is_inside_and_clear() {
     let alignment_bytes: u64 = kani::any();
     if let Ok(got) = ledger.allocate_top_down(pool, size_bytes, alignment_bytes) {
         assert!(got.size_bytes() == size_bytes);
-        assert!(got.base_physical_address() >= pool.base_physical_address());
-        let got_end = u128::from(got.base_physical_address()) + u128::from(got.size_bytes());
-        let pool_end = u128::from(pool.base_physical_address()) + u128::from(pool.size_bytes());
-        assert!(got_end <= pool_end);
+        assert!(got.base_bus_address() >= pool.base_bus_address());
+        let got_end_bus_address = u128::from(got.base_bus_address()) + u128::from(got.size_bytes());
+        let pool_end_bus_address =
+            u128::from(pool.base_bus_address()) + u128::from(pool.size_bytes());
+        assert!(got_end_bus_address <= pool_end_bus_address);
         assert!(alignment_bytes.is_power_of_two());
-        assert!(got.base_physical_address() % alignment_bytes == 0);
+        assert!(got.base_bus_address() % alignment_bytes == 0);
         assert!(!got.overlaps(&earlier));
         assert!(ledger.len() == 2);
     }
@@ -104,8 +110,72 @@ fn range_ledger_allocation_is_inside_and_clear() {
 fn an_accepted_window_stays_inside_the_address_space() {
     let made = any_window();
     assert!(made.size_bytes() != 0);
-    let expected = u128::from(made.base_physical_address()) + u128::from(made.size_bytes()) - 1;
-    assert!(u128::from(made.limit_physical_address()) == expected);
-    assert!(expected <= u128::from(u64::MAX));
+    let expected_limit_bus_address =
+        u128::from(made.base_bus_address()) + u128::from(made.size_bytes()) - 1;
+    assert!(u128::from(made.limit_bus_address()) == expected_limit_bus_address);
+    assert!(expected_limit_bus_address <= u128::from(u64::MAX));
     assert!(made.overlaps(&made));
+}
+
+/// A bridge at device `device` of bus 0 with no register, naming `child_bus`. The link checks read
+/// neither the address nor the bus numbers, so both stay fixed.
+fn linking_bridge(device: u8, child_bus: Option<usize>) -> FunctionRequest {
+    FunctionRequest {
+        bus_device_function: BusDeviceFunction::new(0, device, 0).unwrap(),
+        kind: FunctionKind::Bridge(BridgeRequest {
+            child_bus,
+            secondary_bus_number: 0,
+            has_io_window: false,
+            io_is_32_bit: false,
+            has_prefetchable_memory_window: false,
+            prefetchable_memory_is_64_bit: false,
+        }),
+        command: 0,
+        base_address_registers: [None; 6],
+        expansion_rom: None,
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.an_accepted_topology_is_one_tree.patch`
+/// **Child bus links that the link checks accept make one tree.** For three buses, the root bus
+/// with two bridges and the others with one each, and any child bus on every bridge: when
+/// `check_links` accepts, every link names bus 1 or bus 2, no two links are equal, and each of
+/// those buses reaches bus 0 in at most two steps up.
+#[kani::proof]
+#[kani::unwind(7)]
+fn an_accepted_topology_is_one_tree() {
+    let links: [Option<usize>; 4] = [kani::any(), kani::any(), kani::any(), kani::any()];
+    let holders = [0, 0, 1, 2];
+    let root = [linking_bridge(1, links[0]), linking_bridge(2, links[1])];
+    let left = [linking_bridge(3, links[2])];
+    let right = [linking_bridge(4, links[3])];
+    let buses = [
+        BusRequest { functions: &root },
+        BusRequest { functions: &left },
+        BusRequest { functions: &right },
+    ];
+    if check_links(&buses).is_err() {
+        return;
+    }
+    for (index, link) in links.iter().enumerate() {
+        if let Some(child_bus) = *link {
+            assert!(child_bus == 1 || child_bus == 2);
+            for other in links.iter().skip(index + 1) {
+                assert!(*other != Some(child_bus));
+            }
+        }
+    }
+    for start in 1..3 {
+        let mut current = start;
+        for _ in 0..2 {
+            let mut above = current;
+            for (link, holder) in links.iter().zip(holders) {
+                if current != 0 && *link == Some(current) {
+                    above = holder;
+                }
+            }
+            current = above;
+        }
+        assert!(current == 0);
+    }
 }

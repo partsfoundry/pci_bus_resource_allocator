@@ -5,3 +5,11 @@ version = 4
 [[package]]
 name = "pci_bus_resource_allocator"
 version = "0.1.0-pre.1"
+dependencies = [
+ "pci_configuration_space",
+]
+
+[[package]]
+name = "pci_configuration_space"
+version = "0.2.0"
+source = "git+https://github.com/partsfoundry/pci_configuration_space?rev=c93b17a42e1ccb66a3cdadddc6d692a3d2983f8a#c93b17a42e1ccb66a3cdadddc6d692a3d2983f8a"
