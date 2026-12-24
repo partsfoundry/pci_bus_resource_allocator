@@ -152,6 +152,10 @@ impl core::error::Error for PlanError {}
 /// The writes come back in the order the caller must apply them, all of them, with nothing else
 /// touching these functions in between.
 ///
+/// The topology must describe every function on the root bus and behind it. A bridge left out keeps
+/// the bus numbers firmware gave it, and the plan can give the same numbers to another bridge. Any
+/// function left out keeps its decode on.
+///
 /// In this version a plan turns decode off and assigns bus numbers only, so a machine is left with
 /// its functions' decode off. Applying it makes a device unreachable at the addresses it had, and
 /// the caller must stop every driver and every bus master first. The functions answer on new bus
@@ -227,7 +231,7 @@ fn function_count(buses: &[BusRequest<'_>]) -> usize {
 /// pre-order, at the address the caller gave.
 fn plan_decode_off(buses: &[BusRequest<'_>], storage: &[BusStorage], list: &mut WriteList<'_>) {
     let mut cursor = first_position(buses);
-    // A checked topology has no more positions than functions, so it never reaches the bound.
+    // One step for each function, which is every position of a checked topology.
     for _ in 0..function_count(buses) {
         let Some(position) = cursor else {
             break;
@@ -255,7 +259,7 @@ fn plan_cleared_bus_numbers(
     list: &mut WriteList<'_>,
 ) {
     let mut cursor = last_position(buses);
-    // A checked topology has no more positions than functions, so it never reaches the bound.
+    // One step for each function, which is every position of a checked topology.
     for _ in 0..function_count(buses) {
         let Some(position) = cursor else {
             break;
@@ -286,7 +290,7 @@ fn plan_assigned_bus_numbers(
     // A `u16`, because the counter can reach a ceiling of 256 after the last bridge.
     let mut next_bus_number = u16::from(root_bus_number) + 1;
     let mut cursor = first_position(buses);
-    // A checked topology has no more positions than functions, so it never reaches the bound.
+    // One step for each function, which is every position of a checked topology.
     for _ in 0..function_count(buses) {
         let Some(position) = cursor else {
             break;

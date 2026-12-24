@@ -24,7 +24,8 @@ describe a function.
 - `BusTopology::new` accepts buses that form one tree from the root bus, numbered as their bridges
   say, with base address registers that fit their headers. It returns the first refusal as a
   `TopologyError`.
-- A plan first turns decode off, so that no function answers while its bus numbers change.
+- A plan first turns memory and I/O decode off, so that no function claims a memory or I/O access.
+  Configuration accesses still reach every function.
 - It then clears the numbers of the deepest bridge first and assigns the new ones from the root
   down, so each write still reaches its bridge.
 - `ResourceWindow` is a nonzero range of 64-bit bus addresses, given as a base address and a
@@ -187,6 +188,9 @@ The recorder writes each hunk's `Region:` line and replays the harness.
   first.
 - The crate describes header types 0 and 1 only. It has no form for a CardBus bridge, which has
   header type 2.
+- The crate cannot see a function that the caller leaves out. A bridge left out keeps the bus
+  numbers firmware gave it, and a plan can give the same numbers to another bridge. Do not apply a
+  plan for a segment group with a bridge that the topology does not describe.
 
 ## Minimum Rust version
 
