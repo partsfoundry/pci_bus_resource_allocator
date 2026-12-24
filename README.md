@@ -23,7 +23,6 @@ one dependency is `pci_configuration_space`, whose types describe a function.
 - `BusTopology::new` accepts buses that form one tree from the root bus, numbered as their bridges
   say, with base address registers that fit their headers. It returns the first refusal as a
   `TopologyError`.
-
 - `ResourceWindow` is a nonzero range of 64-bit bus addresses, given as a base address and a
   size in bytes. The constructor refuses a zero size and a range that runs past the top of the
   address space, and accepts one that ends exactly at `u64::MAX`. Two windows overlap when they

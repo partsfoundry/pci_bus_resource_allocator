@@ -203,7 +203,7 @@ pub enum TopologyError {
         ///
         /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the function at that address.
         function: BusDeviceFunction,
-        /// The own slot of the 64-bit register.
+        /// The slot of the 64-bit register itself, not of its upper half.
         ///
         /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the base address register slot.
         slot: usize,
@@ -217,7 +217,7 @@ pub enum TopologyError {
         ///
         /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the function at that address.
         function: BusDeviceFunction,
-        /// The own slot of the 64-bit register.
+        /// The slot of the 64-bit register itself, not of its upper half.
         ///
         /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the base address register slot.
         slot: usize,
@@ -394,7 +394,10 @@ fn check_reachable_buses(buses: &[BusRequest<'_>]) -> Result<(), TopologyError> 
     for start in 1..buses.len() {
         let mut current = start;
         for _ in 0..buses.len() {
-            // No bridge names bus 0, so the walk stays there once it arrives.
+            // Links that form a loop never arrive at bus 0, so the walk has a bound.
+            if current == 0 {
+                break;
+            }
             if let Some((holder, _)) = naming_bridge(buses, current) {
                 current = holder;
             }
