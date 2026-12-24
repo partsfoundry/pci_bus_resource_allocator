@@ -190,7 +190,7 @@ The recorder writes each hunk's `Region:` line and replays the harness.
   header type 2.
 - The crate cannot see a function that the caller leaves out. A bridge left out keeps the bus
   numbers firmware gave it, and a plan can give the same numbers to another bridge. Do not apply a
-  plan for a segment group with a bridge that the topology does not describe.
+  plan when a bridge on the root bus or behind it is missing from the topology.
 
 ## Minimum Rust version
 
