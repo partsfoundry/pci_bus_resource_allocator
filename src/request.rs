@@ -98,6 +98,8 @@ pub struct FunctionRequest {
 
 /// The header layout of a function.
 ///
+/// The crate describes header types 0 and 1 only. It has no form for header type 2.
+///
 /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the two header layouts a function can have here; considered HeaderType, which is the raw register value in pci_configuration_space.
 #[derive(Debug, Clone, Copy)]
 pub enum FunctionKind {

@@ -53,11 +53,11 @@ fn sized_register(is_64_bit: bool) -> BaseAddressRegister {
     }
 }
 
-fn function_at(bus: u8, device: u8, function: u8) -> BusDeviceFunction {
+pub(super) fn function_at(bus: u8, device: u8, function: u8) -> BusDeviceFunction {
     BusDeviceFunction::new(bus, device, function).unwrap()
 }
 
-fn endpoint(bus: u8, device: u8) -> FunctionRequest {
+pub(super) fn endpoint(bus: u8, device: u8) -> FunctionRequest {
     FunctionRequest {
         bus_device_function: function_at(bus, device, 0),
         kind: FunctionKind::Endpoint,
@@ -67,7 +67,7 @@ fn endpoint(bus: u8, device: u8) -> FunctionRequest {
     }
 }
 
-fn bridge(
+pub(super) fn bridge(
     bus: u8,
     device: u8,
     child_bus: Option<usize>,
@@ -91,7 +91,7 @@ fn with_register(mut function: FunctionRequest, slot: usize, is_64_bit: bool) ->
     function
 }
 
-fn numbers(root_bus_number: u8, ceiling: u16) -> BusNumbers {
+pub(super) fn numbers(root_bus_number: u8, ceiling: u16) -> BusNumbers {
     BusNumbers::new(root_bus_number, ceiling).unwrap()
 }
 
@@ -371,7 +371,7 @@ fn checks_the_functions_behind_a_bridge_too() {
 
 /// Whether the links make a tree of four buses, decided without the crate: by marking buses from
 /// bus 0 until nothing changes. `links` holds the holding bus and the child bus of each bridge.
-fn is_tree_of_four(links: &[(usize, Option<usize>)]) -> bool {
+pub(super) fn is_tree_of_four(links: &[(usize, Option<usize>)]) -> bool {
     let children: Vec<usize> = links.iter().filter_map(|link| link.1).collect();
     let in_range = children.iter().all(|child| (1..4).contains(child));
     let distinct = (0..children.len()).all(|i| !children[i + 1..].contains(&children[i]));
@@ -389,23 +389,34 @@ fn is_tree_of_four(links: &[(usize, Option<usize>)]) -> bool {
     in_range && distinct && marked == [true; 4]
 }
 
-#[test]
-fn accepts_exactly_the_trees_among_every_set_of_links() {
+/// The number of ways to choose the links of [`link_choice`].
+pub(super) const LINK_CHOICES: usize = 6_usize.pow(6);
+
+/// The holding bus and the child bus of six bridges, and the functions of four buses.
+type LinkChoice = ([(usize, Option<usize>); 6], [Vec<FunctionRequest>; 4]);
+
+/// The choice of links that has the number `case`, below [`LINK_CHOICES`].
+pub(super) fn link_choice(case: usize) -> LinkChoice {
     // Two bridges on buses 0 and 1, one on buses 2 and 3; each link is `None` or 0 to 4.
     let holders: [(usize, u8); 6] = [(0, 1), (0, 2), (1, 1), (1, 2), (2, 1), (3, 1)];
+    let mut digits = case;
+    let mut functions: [Vec<FunctionRequest>; 4] = Default::default();
+    let links = holders.map(|(holder, device)| {
+        let child_bus = (digits % 6).checked_sub(1);
+        digits /= 6;
+        let number = child_bus.unwrap_or(0) as u8;
+        functions[holder].push(bridge(holder as u8, device, child_bus, number));
+        (holder, child_bus)
+    });
+    (links, functions)
+}
+
+#[test]
+fn accepts_exactly_the_trees_among_every_set_of_links() {
     let mut accepted = 0;
-    for case in 0..6_usize.pow(6) {
-        let mut digits = case;
-        let mut functions: [Vec<FunctionRequest>; 4] = Default::default();
-        let links = holders.map(|(holder, device)| {
-            let child_bus = (digits % 6).checked_sub(1);
-            digits /= 6;
-            let number = child_bus.unwrap_or(0) as u8;
-            functions[holder].push(bridge(holder as u8, device, child_bus, number));
-            (holder, child_bus)
-        });
-        let [a, b, c, d] = &functions;
-        let result = refusal(&[a, b, c, d]);
+    for case in 0..LINK_CHOICES {
+        let (links, [a, b, c, d]) = link_choice(case);
+        let result = refusal(&[&a, &b, &c, &d]);
         assert_eq!(
             result.is_ok(),
             is_tree_of_four(&links),
@@ -414,6 +425,17 @@ fn accepts_exactly_the_trees_among_every_set_of_links() {
         accepted += usize::from(result.is_ok());
     }
     assert_eq!(accepted, 40);
+}
+
+#[test]
+fn refuses_a_bus_number_shared_with_a_bus_further_back() {
+    let root = [bridge(0, 1, Some(1), 1), bridge(0, 2, Some(2), 0)];
+    assert_eq!(
+        refusal(&[&root, &[endpoint(1, 0)], &[endpoint(0, 3)]]),
+        Err(TopologyError::SharedBusNumber {
+            function: function_at(0, 3, 0),
+        })
+    );
 }
 
 #[test]

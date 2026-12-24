@@ -5,8 +5,8 @@
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/pci_bus_resource_allocator#license)
 [![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/pci_bus_resource_allocator/blob/main/Cargo.toml)
 
-A checked description of a Peripheral Component Interconnect (PCI) bus topology, address windows
-and a range ledger for planning bus resources, in `no_std` Rust with no allocation.
+A planner of Peripheral Component Interconnect (PCI) bus resources, in `no_std` Rust with no
+allocation. In this version a plan turns decode off and assigns bus numbers only.
 
 The crate is `no_std`-friendly and dual licensed `MIT OR Apache-2.0`. The properties under
 "What is proven" are Kani harnesses in the tree, and each harness carries a falsification patch
@@ -15,14 +15,18 @@ that shows what turns it red.
 ## What it does
 
 A caller describes the buses that firmware numbered, `BusTopology` checks the description, and
-the ledger allocates ranges. The crate reads no register, writes none and allocates nothing. Its
-one dependency is `pci_configuration_space`, whose types describe a function.
+`plan_bus_resources` returns the register writes to apply, in order. The crate reads no register,
+writes none and allocates nothing. Its one dependency is `pci_configuration_space`, whose types
+describe a function.
 
 - `BusRequest`, `FunctionRequest` and `BridgeRequest` describe each bus, function and bridge, and
   `BusNumbers` gives the root bus number and the ceiling of the numbers.
 - `BusTopology::new` accepts buses that form one tree from the root bus, numbered as their bridges
   say, with base address registers that fit their headers. It returns the first refusal as a
   `TopologyError`.
+- A plan first turns decode off, so that no function answers while its bus numbers change.
+- It then clears the numbers of the deepest bridge first and assigns the new ones from the root
+  down, so each write still reaches its bridge.
 - `ResourceWindow` is a nonzero range of 64-bit bus addresses, given as a base address and a
   size in bytes. The constructor refuses a zero size and a range that runs past the top of the
   address space, and accepts one that ends exactly at `u64::MAX`. Two windows overlap when they
@@ -40,13 +44,13 @@ storage slice. The ledger checks overlap only against the ranges in its own stor
 
 ## EXAMPLES
 
-A bridge on the root bus with one endpoint behind it, then the same buses with the bridge
-pointing back at the root bus:
+A bridge on the root bus with one endpoint behind it is planned, then the same buses with the
+bridge pointing back at the root bus are refused:
 
 ```rust
 use pci_bus_resource_allocator::{
-    BridgeRequest, BusNumbers, BusRequest, BusTopology, FunctionKind, FunctionRequest,
-    TopologyError,
+    BridgeRequest, BusNumbers, BusRequest, BusStorage, BusTopology, FunctionKind,
+    FunctionRequest, PlanStorage, RegisterWrite, TopologyError, plan_bus_resources,
 };
 use pci_configuration_space::BusDeviceFunction;
 
@@ -74,7 +78,13 @@ let bus_numbers = BusNumbers::new(0, 256).unwrap();
 
 let (root, behind) = ([bridge], [endpoint]);
 let buses = [BusRequest { functions: &root }, BusRequest { functions: &behind }];
-assert!(BusTopology::new(&buses, bus_numbers).is_ok());
+let topology = BusTopology::new(&buses, bus_numbers).unwrap();
+let mut writes = [RegisterWrite::EMPTY; 8];
+let mut bus_storage = [BusStorage::EMPTY; 2];
+let storage = PlanStorage { writes: &mut writes, buses: &mut bus_storage };
+let plan = plan_bus_resources(&topology, storage).unwrap();
+// The last write gives the bridge primary 0, secondary 1 and subordinate 1.
+assert_eq!(plan.last().unwrap().value, 0x0001_0100);
 
 link.child_bus = Some(0);
 bridge.kind = FunctionKind::Bridge(link);
@@ -170,7 +180,13 @@ The recorder writes each hunk's `Region:` line and replays the harness.
 - The crate describes only what firmware has numbered. A machine whose firmware leaves the buses
   behind a bridge without numbers needs a numbering pass before discovery, which the crate does
   not do.
-- The crate does not yet plan a bus.
+- A plan turns decode off and assigns bus numbers only; it assigns no address and does not turn
+  decode on again.
+- The bus numbers write sets the secondary latency timer, which PCI Express does not use, to zero.
+- A plan does not clear the bus master bit, so the caller stops devices from starting transactions
+  first.
+- The crate describes header types 0 and 1 only. It has no form for a CardBus bridge, which has
+  header type 2.
 
 ## Minimum Rust version
 
