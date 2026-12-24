@@ -44,8 +44,8 @@ storage slice. The ledger checks overlap only against the ranges in its own stor
 
 ## EXAMPLES
 
-A bridge on the root bus with one endpoint behind it is planned, then the same buses with the
-bridge pointing back at the root bus are refused:
+The plan of a bridge on the root bus with one endpoint behind it, then the refusal of the same
+buses with the bridge pointing back at the root bus:
 
 ```rust
 use pci_bus_resource_allocator::{

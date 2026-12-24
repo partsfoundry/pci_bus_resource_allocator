@@ -315,13 +315,13 @@ fn plan_assigned_bus_numbers(
     }
 }
 
-/// `address` with its bus replaced by `bus`.
-fn at_bus(address: BusDeviceFunction, bus: u8) -> BusDeviceFunction {
+/// `bus_device_function` with its bus replaced by `bus`.
+fn at_bus(bus_device_function: BusDeviceFunction, bus: u8) -> BusDeviceFunction {
     BusDeviceFunction::with_segment_group(
-        address.segment_group(),
+        bus_device_function.segment_group(),
         bus,
-        address.device(),
-        address.function(),
+        bus_device_function.device(),
+        bus_device_function.function(),
     )
     .expect("the device and function come from a valid address")
 }

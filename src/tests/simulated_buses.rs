@@ -28,13 +28,13 @@ pub(super) struct SimulatedBuses {
     segment_group: SegmentGroup,
 }
 
-/// The address `address` on bus `bus`.
-pub(super) fn with_bus(address: BusDeviceFunction, bus: u8) -> BusDeviceFunction {
+/// `bus_device_function` on bus `bus`.
+pub(super) fn with_bus(bus_device_function: BusDeviceFunction, bus: u8) -> BusDeviceFunction {
     BusDeviceFunction::with_segment_group(
-        address.segment_group(),
+        bus_device_function.segment_group(),
         bus,
-        address.device(),
-        address.function(),
+        bus_device_function.device(),
+        bus_device_function.function(),
     )
     .unwrap()
 }
@@ -140,20 +140,24 @@ impl SimulatedBuses {
 
     /// Applies one write, and fails the test when it is lost, misrouted or of another register.
     pub(super) fn apply(&mut self, write: &RegisterWrite) {
-        let address = write.function;
-        assert_eq!(address.segment_group(), self.segment_group);
-        let bus = self.route(address.bus());
+        let bus_device_function = write.function;
+        assert_eq!(bus_device_function.segment_group(), self.segment_group);
+        let bus = self.route(bus_device_function.bus());
         let function = self.functions[bus]
             .iter_mut()
             .find(|function| {
-                function.device == address.device() && function.function == address.function()
+                function.device == bus_device_function.device()
+                    && function.function == bus_device_function.function()
             })
-            .unwrap_or_else(|| panic!("no function answers at {address}"));
+            .unwrap_or_else(|| panic!("no function answers at {bus_device_function}"));
         if write.register.offset() == COMMAND_REGISTER.offset() {
             function.command = u16::try_from(write.value).expect("the status half is zero");
         } else {
             assert_eq!(write.register.offset(), BUS_NUMBERS_REGISTER.offset());
-            assert!(function.numbers.is_some(), "{address} is no bridge");
+            assert!(
+                function.numbers.is_some(),
+                "{bus_device_function} is no bridge"
+            );
             let [primary, secondary, subordinate, latency_timer] = write.value.to_le_bytes();
             assert_eq!(latency_timer, 0);
             function.numbers = Some([primary, secondary, subordinate]);
