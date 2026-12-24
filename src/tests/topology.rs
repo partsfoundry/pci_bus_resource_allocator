@@ -44,7 +44,7 @@ fn sized_register(is_64_bit: bool) -> BaseAddressRegister {
         is_64_bit,
         probing: Default::default(),
     };
-    match read_base_address_register(address(0, 0, 0), &access, 0) {
+    match read_base_address_register(function_at(0, 0, 0), &access, 0) {
         Ok(BaseAddressRegisterSlot::Sized(register)) => {
             assert_eq!(register.is_64_bit(), is_64_bit);
             register
@@ -53,13 +53,13 @@ fn sized_register(is_64_bit: bool) -> BaseAddressRegister {
     }
 }
 
-fn address(bus: u8, device: u8, function: u8) -> BusDeviceFunction {
+fn function_at(bus: u8, device: u8, function: u8) -> BusDeviceFunction {
     BusDeviceFunction::new(bus, device, function).unwrap()
 }
 
 fn endpoint(bus: u8, device: u8) -> FunctionRequest {
     FunctionRequest {
-        bus_device_function: address(bus, device, 0),
+        bus_device_function: function_at(bus, device, 0),
         kind: FunctionKind::Endpoint,
         command: 0,
         base_address_registers: [None; 6],
@@ -143,7 +143,7 @@ fn refuses_more_bridges_than_bus_numbers() {
     assert_eq!(
         refusal_within(two, numbers(0, 2)),
         Err(TopologyError::BusNumbersExhausted {
-            function: address(0, 1, 0),
+            function: function_at(0, 1, 0),
             ceiling: 2,
         })
     );
@@ -158,7 +158,7 @@ fn refuses_more_bridges_than_bus_numbers() {
             numbers(5, 7)
         ),
         Err(TopologyError::BusNumbersExhausted {
-            function: address(5, 1, 0),
+            function: function_at(5, 1, 0),
             ceiling: 7,
         })
     );
@@ -170,7 +170,7 @@ fn refuses_a_child_bus_that_is_the_root_or_outside_the_slice() {
         assert_eq!(
             refusal(&[&[bridge(0, 1, Some(child_bus), 1)], &[]]),
             Err(TopologyError::InvalidChildBus {
-                function: address(0, 1, 0),
+                function: function_at(0, 1, 0),
                 child_bus,
             })
         );
@@ -182,7 +182,7 @@ fn refuses_two_bridges_that_name_one_bus() {
     assert_eq!(
         refusal(&[&[bridge(0, 1, Some(1), 1), bridge(0, 2, Some(1), 1)], &[]]),
         Err(TopologyError::SharedChildBus {
-            function: address(0, 2, 0),
+            function: function_at(0, 2, 0),
             child_bus: 1,
         })
     );
@@ -204,7 +204,7 @@ fn refuses_a_bus_that_the_root_does_not_reach() {
 }
 
 #[test]
-fn refuses_a_second_segment_group() {
+fn refuses_another_segment_group() {
     let mut other = endpoint(0, 2);
     other.bus_device_function =
         BusDeviceFunction::with_segment_group(SegmentGroup::new(1), 0, 2, 0).unwrap();
@@ -218,7 +218,7 @@ fn refuses_a_second_segment_group() {
 
 fn mismatch(bus: u8, device: u8, expected: u8) -> Result<(), TopologyError> {
     Err(TopologyError::BusNumberMismatch {
-        function: address(bus, device, 0),
+        function: function_at(bus, device, 0),
         expected,
     })
 }
@@ -249,7 +249,7 @@ fn refuses_two_buses_with_one_bus_number() {
     assert_eq!(
         refusal(&[&root, &[endpoint(3, 0)], &[endpoint(3, 1)]]),
         Err(TopologyError::SharedBusNumber {
-            function: address(3, 1, 0),
+            function: function_at(3, 1, 0),
         })
     );
 }
@@ -265,11 +265,11 @@ fn refuses_one_function_described_twice() {
     assert_eq!(
         refusal(&[&[endpoint(0, 1), endpoint(0, 2), endpoint(0, 1)]]),
         Err(TopologyError::DuplicateFunction {
-            function: address(0, 1, 0),
+            function: function_at(0, 1, 0),
         })
     );
     let mut other = endpoint(0, 1);
-    other.bus_device_function = address(0, 1, 1);
+    other.bus_device_function = function_at(0, 1, 1);
     assert_eq!(refusal(&[&[endpoint(0, 1), other]]), Ok(()));
 }
 
@@ -278,7 +278,7 @@ fn refuses_a_slot_the_header_lacks() {
     assert_eq!(
         refusal(&[&[with_register(bridge(0, 1, None, 0), 2, false)]]),
         Err(TopologyError::SlotOutOfRange {
-            function: address(0, 1, 0),
+            function: function_at(0, 1, 0),
             slot: 2,
         })
     );
@@ -298,7 +298,7 @@ fn refuses_a_64_bit_register_in_the_last_slot() {
         assert_eq!(
             refusal(&[&[with_register(function, slot, true)]]),
             Err(TopologyError::UpperHalfOutOfRange {
-                function: address(0, 1, 0),
+                function: function_at(0, 1, 0),
                 slot,
             })
         );
@@ -311,7 +311,7 @@ fn refuses_a_register_in_the_upper_half_of_another() {
     assert_eq!(
         refusal(&[&[with_register(lower, 3, false)]]),
         Err(TopologyError::UpperHalfOccupied {
-            function: address(0, 1, 0),
+            function: function_at(0, 1, 0),
             slot: 2,
         })
     );
@@ -327,7 +327,7 @@ fn reports_the_check_that_runs_first() {
     assert_eq!(
         refusal(&[&[wrong_slot]]),
         Err(TopologyError::InvalidChildBus {
-            function: address(0, 1, 0),
+            function: function_at(0, 1, 0),
             child_bus: 7,
         })
     );
@@ -386,7 +386,7 @@ fn accepts_exactly_the_trees_among_every_set_of_links() {
 
 #[test]
 fn displays_every_refusal() {
-    let function = address(16, 2, 1);
+    let function = function_at(16, 2, 1);
     let cases = [
         (TopologyError::NoRootBus, "the topology has no root bus"),
         (
