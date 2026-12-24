@@ -39,3 +39,4 @@ manual_let_else = "warn"
 doc_markdown = "warn"
 
 [dependencies]
+pci_configuration_space = { version = "0.2.0", git = "https://github.com/partsfoundry/pci_configuration_space", rev = "c93b17a42e1ccb66a3cdadddc6d692a3d2983f8a" }

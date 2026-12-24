@@ -5,17 +5,24 @@
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/pci_bus_resource_allocator#license)
 [![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/pci_bus_resource_allocator/blob/main/Cargo.toml)
 
-Address windows and a range ledger for planning the resources of a Peripheral Component
-Interconnect (PCI) bus, in `no_std` Rust with no allocation.
+A checked description of a Peripheral Component Interconnect (PCI) bus topology, address windows
+and a range ledger for planning bus resources, in `no_std` Rust with no allocation.
 
-The crate is `no_std`-friendly, dual licensed `MIT OR Apache-2.0`, and proven: every property it
-claims is a Kani harness in the tree, and every harness carries a falsification patch that shows
-what turns it red.
+The crate is `no_std`-friendly and dual licensed `MIT OR Apache-2.0`. The properties under
+"What is proven" are Kani harnesses in the tree, and each harness carries a falsification patch
+that shows what turns it red.
 
 ## What it does
 
-The crate gives a caller the pieces for handing out address space on a PCI bus. It reads no
-register, writes none and allocates nothing.
+A caller describes the buses that firmware numbered, `BusTopology` checks the description, and
+the ledger allocates ranges. The crate reads no register, writes none and allocates nothing. Its
+one dependency is `pci_configuration_space`, whose types describe a function.
+
+- `BusRequest`, `FunctionRequest` and `BridgeRequest` describe each bus, function and bridge, and
+  `BusNumbers` gives the root bus number and the ceiling of the numbers.
+- `BusTopology::new` accepts buses that form one tree from the root bus, numbered as their bridges
+  say, with base address registers that fit their headers. It returns the first refusal as a
+  `TopologyError`.
 
 - `ResourceWindow` is a nonzero range of 64-bit physical addresses, given as a base address and a
   size in bytes. The constructor refuses a zero size and a range that runs past the top of the
@@ -34,6 +41,54 @@ storage slice. The ledger checks overlap only against the ranges in its own stor
 
 ## EXAMPLES
 
+A bridge on the root bus with one endpoint behind it, then the same buses with the bridge
+pointing back at the root bus:
+
+```rust
+use pci_bus_resource_allocator::{
+    BridgeRequest, BusNumbers, BusRequest, BusTopology, FunctionKind, FunctionRequest,
+    TopologyError,
+};
+use pci_configuration_space::BusDeviceFunction;
+
+let endpoint = FunctionRequest {
+    bus_device_function: BusDeviceFunction::new(1, 0, 0).unwrap(),
+    kind: FunctionKind::Endpoint,
+    command: 0,
+    base_address_registers: [None; 6],
+    expansion_rom: None,
+};
+let mut link = BridgeRequest {
+    child_bus: Some(1),
+    secondary_bus_number: 1,
+    has_io_window: true,
+    io_is_32_bit: false,
+    has_prefetchable_memory_window: true,
+    prefetchable_memory_is_64_bit: true,
+};
+let mut bridge = FunctionRequest {
+    bus_device_function: BusDeviceFunction::new(0, 1, 0).unwrap(),
+    kind: FunctionKind::Bridge(link),
+    ..endpoint
+};
+let bus_numbers = BusNumbers::new(0, 256).unwrap();
+
+let (root, behind) = ([bridge], [endpoint]);
+let buses = [BusRequest { functions: &root }, BusRequest { functions: &behind }];
+assert!(BusTopology::new(&buses, bus_numbers).is_ok());
+
+link.child_bus = Some(0);
+bridge.kind = FunctionKind::Bridge(link);
+let root = [bridge];
+let buses = [BusRequest { functions: &root }, BusRequest { functions: &behind }];
+assert_eq!(
+    BusTopology::new(&buses, bus_numbers).unwrap_err(),
+    TopologyError::InvalidChildBus { function: bridge.bus_device_function, child_bus: 0 },
+);
+```
+
+The ledger hands out a pool from the top:
+
 ```rust
 use pci_bus_resource_allocator::{RangeLedger, ResourceWindow};
 
@@ -42,16 +97,11 @@ let pool = ResourceWindow::new(0x8000_0000, 0x10_0000).unwrap();
 let mut storage = [None; 4];
 let mut ledger = RangeLedger::new(&mut storage);
 
-// A 64 KiB request aligned to 64 KiB lands at the top of the pool.
+// A 64 KiB request lands at the top of the pool, and the next one steps below it.
 let first = ledger.allocate_top_down(pool, 0x1_0000, 0x1_0000).unwrap();
 assert_eq!(first.base_physical_address(), 0x800f_0000);
-println!("first window: {:#x}..={:#x}", first.base_physical_address(), first.limit_physical_address());
-
-// The next one steps below it.
 let second = ledger.allocate_top_down(pool, 0x1000, 0x1000).unwrap();
 assert_eq!(second.base_physical_address(), 0x800e_f000);
-assert!(!first.overlaps(&second));
-assert_eq!(ledger.len(), 2);
 ```
 
 ## What is proven
@@ -63,6 +113,9 @@ assert_eq!(ledger.len(), 2);
   overlap an earlier record (`range_ledger_allocation_is_inside_and_clear`).
 - An accepted window is nonzero, its last address is its base plus its size minus one without
   overflow, and it overlaps itself (`an_accepted_window_stays_inside_the_address_space`).
+- For three buses and four bridges, child bus links that the link checks of `BusTopology::new`
+  accept make one tree from the root bus (`an_accepted_topology_is_one_tree`). This covers the
+  link checks only.
 
 ## Building and testing
 
@@ -80,8 +133,8 @@ cargo build --lib --target x86_64-unknown-none
 Install Kani first: `cargo install --locked kani-verifier --version 0.68.0`, then
 `cargo kani setup`. The setup step downloads a model checker, so it needs network access.
 
-`cargo kani` runs the three harnesses in about 45 seconds with a peak of about 0.4 gigabytes of memory,
-as measured on one machine with `/usr/bin/time -v cargo kani`. To run one harness, give its full
+`cargo kani` runs the four harnesses in about 120 seconds with a peak of about 0.5 gigabytes of
+memory, as measured on one machine with `/usr/bin/time -v cargo kani`. To run one harness, give its full
 path:
 
 ```sh
@@ -92,7 +145,7 @@ A passing run prints lines that look alarming and mean nothing. These are the `u
 feature` warning, the `Found the following unsupported constructs` warning, the `aborting path on
 assume(false)` lines, checks described as unreachable code, and the future-compatibility warnings
 Kani's toolchain raises. The answer is the last line:
-`Complete - 3 successfully verified harnesses, 0 failures, 3 total.`
+`Complete - 4 successfully verified harnesses, 0 failures, 4 total.`
 
 ### Running one falsification patch
 
@@ -115,7 +168,10 @@ The recorder writes each hunk's `Region:` line and replays the harness.
   over the same address space do not see each other.
 - A caller cannot read back the ranges a ledger holds, so a caller that needs them keeps its own
   copy.
-- The crate holds the window types and the range ledger only; it does not yet plan a bus.
+- The crate describes only what firmware has numbered. A machine whose firmware leaves the buses
+  behind a bridge without numbers needs a numbering pass before discovery, which the crate does
+  not do.
+- The crate does not yet plan a bus.
 
 ## Minimum Rust version
 
