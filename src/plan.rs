@@ -11,12 +11,14 @@ use pci_configuration_space::{
     COMMAND_REGISTER, Register, VENDOR_ID_REGISTER,
 };
 
-use crate::request::{BusRequest, FunctionKind};
+use crate::request::{BusRequest, FunctionKind, RootResources};
+use crate::sizing::{PerSpace, Requirement, plan_availability, plan_window_sizes};
 use crate::topology::BusTopology;
 use crate::walk::{
     FunctionPosition, first_position, last_position, next_position, previous_position,
     record_holders,
 };
+use crate::window::ResourceSpace;
 
 /// The double word that holds the command register, with the status register above it.
 const COMMAND_DOUBLE_WORD: Register<u32> = Register::new(COMMAND_REGISTER.offset());
@@ -73,6 +75,10 @@ pub struct BusStorage {
     pub(crate) bridges_behind: u16,
     /// The bus number the plan gives this bus.
     pub(crate) bus_number: u8,
+    /// The spaces this bus has a window in.
+    pub(crate) available: PerSpace<bool>,
+    /// What the functions of this bus and the bridge windows on it need, in each space.
+    pub(crate) requirements: PerSpace<Requirement>,
 }
 
 impl BusStorage {
@@ -83,6 +89,16 @@ impl BusStorage {
         holder: FunctionPosition { bus: 0, index: 0 },
         bridges_behind: 0,
         bus_number: 0,
+        available: PerSpace {
+            io: false,
+            memory: false,
+            prefetchable_memory: false,
+        },
+        requirements: PerSpace {
+            io: Requirement::NONE,
+            memory: Requirement::NONE,
+            prefetchable_memory: Requirement::NONE,
+        },
     };
 }
 
@@ -128,6 +144,36 @@ pub enum PlanError {
         /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names the length that suffices.
         needed: usize,
     },
+
+    /// A base address register or expansion read-only memory (ROM) register has no window to go
+    /// in.
+    ///
+    /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Names the refusal of a request that no window of its bus can hold; considered NoWindow, which reads as a missing register.
+    WindowUnavailable {
+        /// The function, at the address the caller gave.
+        ///
+        /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Names the function at fault and the space it needed.
+        function: BusDeviceFunction,
+        /// The space the register wanted.
+        ///
+        /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Names the function at fault and the space it needed.
+        space: ResourceSpace,
+    },
+
+    /// The window is larger than the addresses that the bridge's own registers, or the registers
+    /// behind it, can take.
+    ///
+    /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Names the refusal of a window that the registers of a bridge cannot describe; considered WindowTooLarge, which hides that the limit is the width of the registers.
+    WindowTooWide {
+        /// The bridge, at the address the caller gave.
+        ///
+        /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Names the function at fault and the space it needed.
+        function: BusDeviceFunction,
+        /// The space of the window.
+        ///
+        /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Names the function at fault and the space it needed.
+        space: ResourceSpace,
+    },
 }
 
 impl fmt::Display for PlanError {
@@ -140,6 +186,14 @@ impl fmt::Display for PlanError {
             Self::TooFewWrites { needed } => write!(
                 f,
                 "the plan has {needed} writes, more than the write storage holds"
+            ),
+            Self::WindowUnavailable { function, space } => write!(
+                f,
+                "function {function} needs {space} space, and no window of its bus provides it"
+            ),
+            Self::WindowTooWide { function, space } => write!(
+                f,
+                "the window of bridge {function} in {space} space cannot hold what is behind it"
             ),
         }
     }
@@ -161,17 +215,30 @@ impl core::error::Error for PlanError {}
 /// the caller must stop every driver and every bus master first. The functions answer on new bus
 /// numbers afterward.
 ///
+/// `root_resources` are the windows the root bus may use. This version still assigns no address: it
+/// says whether every register has a window to go in and every bridge window can be described. It
+/// does not say whether the root windows are large enough, or low enough for a 32-bit register or a
+/// 16-bit bridge window.
+///
 /// The contents of both slices of `storage` are unspecified after an error.
 ///
 /// # Errors
 ///
+/// The refusals are checked in this order.
+///
 /// - [`PlanError::TooFewBuses`]: [`PlanStorage::buses`] is shorter than the topology.
+/// - [`PlanError::WindowUnavailable`]: a register has no window to go in. It names the first one
+///   from the root down, the registers of a function in slot order and then its expansion
+///   read-only memory (ROM) register.
+/// - [`PlanError::WindowTooWide`]: a bridge window, sized from the leaves up, cannot be described.
+///   It names a bridge that has no such bridge behind it.
 /// - [`PlanError::TooFewWrites`]: [`PlanStorage::writes`] is shorter than the plan. It carries the
 ///   length of the whole plan, so an empty slice works as a question.
 ///
 /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names what the function plans, in the words of the crate name.
 pub fn plan_bus_resources<'a>(
     topology: &BusTopology<'_>,
+    root_resources: RootResources,
     storage: PlanStorage<'a>,
 ) -> Result<&'a [RegisterWrite], PlanError> {
     let buses = topology.buses();
@@ -186,6 +253,8 @@ pub fn plan_bus_resources<'a>(
     };
     bus_storage.fill(BusStorage::EMPTY);
     record_holders(buses, bus_storage);
+    plan_availability(buses, bus_storage, root_resources)?;
+    plan_window_sizes(buses, bus_storage)?;
 
     let mut list = WriteList { writes, count: 0 };
     plan_decode_off(buses, bus_storage, &mut list);
@@ -223,7 +292,7 @@ impl<'a> WriteList<'a> {
 }
 
 /// The number of functions in the topology, which bounds the positions a phase visits.
-fn function_count(buses: &[BusRequest<'_>]) -> usize {
+pub(crate) fn function_count(buses: &[BusRequest<'_>]) -> usize {
     buses.iter().map(|bus| bus.functions.len()).sum()
 }
 

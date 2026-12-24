@@ -5,6 +5,8 @@
 //! bus addresses. A window that exists never wraps past the top of the address space, and its
 //! arithmetic never forms an address one past its last, so a window ending at `u64::MAX` is safe.
 
+use core::fmt;
+
 /// The pool of address space a PCI function's window is drawn from.
 ///
 /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Names the three pools a PCI function's window can draw from; considered AddressSpace (the standard term, but the enum is about PCI resources) and BarSpace (pci_configuration_space's alias, which has two values).
@@ -22,6 +24,16 @@ pub enum ResourceSpace {
     ///
     /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Names the prefetchable memory window in the words PCI-to-PCI Bridge Architecture Specification 1.2 uses; considered Pmem, which is an abbreviation.
     PrefetchableMemory,
+}
+
+impl fmt::Display for ResourceSpace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Io => "I/O",
+            Self::Memory => "memory",
+            Self::PrefetchableMemory => "prefetchable memory",
+        })
+    }
 }
 
 /// A nonzero inclusive range of 64-bit bus addresses that a bridge forwards or a function

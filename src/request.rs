@@ -1,12 +1,14 @@
 //! The description of a Peripheral Component Interconnect (PCI) topology that a caller hands in.
 //!
-//! This module owns the request types: the bus numbers a plan may use, and each bus, function and
-//! bridge as firmware numbered and sized them. The types hold what the caller read and check
+//! This module owns the request types: the bus numbers a plan may use, the windows of the root bus,
+//! and each bus, function and bridge as firmware numbered and sized them. The types hold what the caller read and check
 //! nothing about each other; [`BusTopology`](crate::BusTopology) does that.
 
 use pci_configuration_space::{
     BaseAddressRegister, BusDeviceFunction, ExpansionRomBaseAddressRegister,
 };
+
+use crate::window::ResourceWindow;
 
 /// The bus numbers a plan may use: from the root bus number up to, but not including, the ceiling.
 ///
@@ -50,6 +52,32 @@ impl BusNumbers {
     pub const fn ceiling(&self) -> u16 {
         self.ceiling
     }
+}
+
+/// The windows the root bus may use, as addresses on the bus. A host bridge may translate them, so
+/// they can differ from the addresses of the processor.
+///
+/// `None` means that the host bridge has no such window. A machine without a separate prefetchable
+/// window gives `None` there, and prefetchable registers then use the memory window. The two memory
+/// windows may overlap.
+///
+/// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Names the windows of the root bus; considered RootWindows, which would fit the windows of a root port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RootResources {
+    /// The window in input and output (I/O) space.
+    ///
+    /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Follows the variants of ResourceSpace.
+    pub io: Option<ResourceWindow>,
+
+    /// The window in memory space.
+    ///
+    /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Follows the variants of ResourceSpace.
+    pub memory: Option<ResourceWindow>,
+
+    /// The window in prefetchable memory space.
+    ///
+    /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Follows the variants of ResourceSpace.
+    pub prefetchable_memory: Option<ResourceWindow>,
 }
 
 /// One bus, as firmware numbered it. Bus 0 of the slice a caller hands in is the root bus.

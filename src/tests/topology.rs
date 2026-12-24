@@ -1,57 +1,11 @@
-use pci_configuration_space::{
-    BASE_ADDRESS_REGISTER_0, BaseAddressRegister, BaseAddressRegisterSlot, BusDeviceFunction,
-    ConfigurationAccess, Register, SegmentGroup, read_base_address_register,
-};
+use pci_configuration_space::{BusDeviceFunction, SegmentGroup};
+
+use super::registers::{MEMORY_32_BIT_TYPE_BITS, MEMORY_64_BIT_TYPE_BITS, sized_register};
 
 use crate::{
     BridgeRequest, BusNumbers, BusRequest, BusTopology, FunctionKind, FunctionRequest,
     TopologyError,
 };
-
-/// One memory base address register of 4 KiB in slot 0, 32-bit or 64-bit.
-struct OneRegister {
-    is_64_bit: bool,
-    probing: [core::cell::Cell<bool>; 2],
-}
-
-impl ConfigurationAccess for OneRegister {
-    fn read_u32(&self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
-        let lower = register == BASE_ADDRESS_REGISTER_0;
-        let upper = register.offset() == BASE_ADDRESS_REGISTER_0.offset() + 4;
-        let kind = if self.is_64_bit { 0b100 } else { 0 };
-        if lower && self.probing[0].get() {
-            0xffff_f000 | kind
-        } else if lower {
-            kind
-        } else if upper && self.is_64_bit && self.probing[1].get() {
-            u32::MAX
-        } else {
-            0
-        }
-    }
-
-    fn write_u32(&self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
-        for (index, probing) in self.probing.iter().enumerate() {
-            if register.offset() == BASE_ADDRESS_REGISTER_0.offset() + 4 * index as u32 {
-                probing.set(value == u32::MAX);
-            }
-        }
-    }
-}
-
-fn sized_register(is_64_bit: bool) -> BaseAddressRegister {
-    let access = OneRegister {
-        is_64_bit,
-        probing: Default::default(),
-    };
-    match read_base_address_register(function_at(0, 0, 0), &access, 0) {
-        Ok(BaseAddressRegisterSlot::Sized(register)) => {
-            assert_eq!(register.is_64_bit(), is_64_bit);
-            register
-        }
-        other => panic!("the register was not sized: {other:?}"),
-    }
-}
 
 pub(super) fn function_at(bus: u8, device: u8, function: u8) -> BusDeviceFunction {
     BusDeviceFunction::new(bus, device, function).unwrap()
@@ -87,7 +41,12 @@ pub(super) fn bridge(
 }
 
 fn with_register(mut function: FunctionRequest, slot: usize, is_64_bit: bool) -> FunctionRequest {
-    function.base_address_registers[slot] = Some(sized_register(is_64_bit));
+    let type_bits = if is_64_bit {
+        MEMORY_64_BIT_TYPE_BITS
+    } else {
+        MEMORY_32_BIT_TYPE_BITS
+    };
+    function.base_address_registers[slot] = Some(sized_register(type_bits, 0x1000));
     function
 }
 
