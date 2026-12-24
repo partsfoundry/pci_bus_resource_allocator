@@ -24,7 +24,7 @@ one dependency is `pci_configuration_space`, whose types describe a function.
   say, with base address registers that fit their headers. It returns the first refusal as a
   `TopologyError`.
 
-- `ResourceWindow` is a nonzero range of 64-bit physical addresses, given as a base address and a
+- `ResourceWindow` is a nonzero range of 64-bit bus addresses, given as a base address and a
   size in bytes. The constructor refuses a zero size and a range that runs past the top of the
   address space, and accepts one that ends exactly at `u64::MAX`. Two windows overlap when they
   share an address, so adjacent windows do not overlap.
@@ -99,9 +99,9 @@ let mut ledger = RangeLedger::new(&mut storage);
 
 // A 64 KiB request lands at the top of the pool, and the next one steps below it.
 let first = ledger.allocate_top_down(pool, 0x1_0000, 0x1_0000).unwrap();
-assert_eq!(first.base_physical_address(), 0x800f_0000);
+assert_eq!(first.base_bus_address(), 0x800f_0000);
 let second = ledger.allocate_top_down(pool, 0x1000, 0x1000).unwrap();
-assert_eq!(second.base_physical_address(), 0x800e_f000);
+assert_eq!(second.base_bus_address(), 0x800e_f000);
 ```
 
 ## What is proven
@@ -155,7 +155,7 @@ cargo kani --harness verification::an_accepted_window_stays_inside_the_address_s
 git checkout -- src
 ```
 
-That patch makes `limit_physical_address` return the base plus the size, one past the last
+That patch makes `limit_bus_address` return the base plus the size, one past the last
 address, and the harness's last-address assertion fails. You make a patch by recording it, not by typing
 it. Apply the weakening by hand, write the patch's prose head and `git diff -U3 -- src` into
 `falsifications/verification.<harness>.patch`, and restore the source with `git checkout -- src`.

@@ -89,12 +89,13 @@ fn range_ledger_allocation_is_inside_and_clear() {
     let alignment_bytes: u64 = kani::any();
     if let Ok(got) = ledger.allocate_top_down(pool, size_bytes, alignment_bytes) {
         assert!(got.size_bytes() == size_bytes);
-        assert!(got.base_physical_address() >= pool.base_physical_address());
-        let got_end = u128::from(got.base_physical_address()) + u128::from(got.size_bytes());
-        let pool_end = u128::from(pool.base_physical_address()) + u128::from(pool.size_bytes());
-        assert!(got_end <= pool_end);
+        assert!(got.base_bus_address() >= pool.base_bus_address());
+        let got_end_bus_address = u128::from(got.base_bus_address()) + u128::from(got.size_bytes());
+        let pool_end_bus_address =
+            u128::from(pool.base_bus_address()) + u128::from(pool.size_bytes());
+        assert!(got_end_bus_address <= pool_end_bus_address);
         assert!(alignment_bytes.is_power_of_two());
-        assert!(got.base_physical_address() % alignment_bytes == 0);
+        assert!(got.base_bus_address() % alignment_bytes == 0);
         assert!(!got.overlaps(&earlier));
         assert!(ledger.len() == 2);
     }
@@ -109,9 +110,10 @@ fn range_ledger_allocation_is_inside_and_clear() {
 fn an_accepted_window_stays_inside_the_address_space() {
     let made = any_window();
     assert!(made.size_bytes() != 0);
-    let expected = u128::from(made.base_physical_address()) + u128::from(made.size_bytes()) - 1;
-    assert!(u128::from(made.limit_physical_address()) == expected);
-    assert!(expected <= u128::from(u64::MAX));
+    let expected_limit_bus_address =
+        u128::from(made.base_bus_address()) + u128::from(made.size_bytes()) - 1;
+    assert!(u128::from(made.limit_bus_address()) == expected_limit_bus_address);
+    assert!(expected_limit_bus_address <= u128::from(u64::MAX));
     assert!(made.overlaps(&made));
 }
 

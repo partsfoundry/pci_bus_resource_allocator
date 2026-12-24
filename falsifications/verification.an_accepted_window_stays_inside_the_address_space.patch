@@ -1,21 +1,20 @@
 Falsifies `pci_bus_resource_allocator::verification::an_accepted_window_stays_inside_the_address_space`.
 
-The defect: `ResourceWindow::limit_physical_address` returns the base plus the size, one address past the last one inside the window, instead of the base plus the size minus one. The limit then lies outside the window, and for a window that ends at the top of the address space the sum overflows.
+The defect: `ResourceWindow::limit_bus_address` returns the base plus the size, one address past the last one inside the window, instead of the base plus the size minus one. The limit then lies outside the window, and for a window that ends at the top of the address space the sum overflows.
 
 Expected to fail: the harness's check that the limit equals the base plus the size minus one without overflow.
 
-Region: 1 src/window.rs ResourceWindow::limit_physical_address sha256:ac7975cb2be29a9f84e49248bb669abca005b04a6bc1ea260cc7c097af404653
+Region: 1 src/window.rs ResourceWindow::limit_bus_address sha256:73fb3eb8d1d42018cc650f988e58cf3c4f1816c5faddf0e279993921e9b0e1c3
 
 diff --git a/src/window.rs b/src/window.rs
-index 36ad524..1c12e76 100644
 --- a/src/window.rs
 +++ b/src/window.rs
-@@ -81,7 +81,7 @@
-     /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Follows BaseAddressRegister::base_physical_address and BridgeMemoryWindow::limit_physical_address; names the inclusive last address.
+@@ -84,7 +84,7 @@
+     /// Name: ratified 2026-12-24 (UTC).
      #[must_use]
-     pub const fn limit_physical_address(&self) -> u64 {
--        self.base_physical_address + (self.size_bytes - 1)
-+        self.base_physical_address + self.size_bytes
+     pub const fn limit_bus_address(&self) -> u64 {
+-        self.base_bus_address + (self.size_bytes - 1)
++        self.base_bus_address + self.size_bytes
      }
  
      /// Whether the two windows share at least one address.

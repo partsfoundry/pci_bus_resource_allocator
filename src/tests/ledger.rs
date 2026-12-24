@@ -1,7 +1,7 @@
 use crate::{RangeLedger, RangeLedgerError, ResourceWindow};
 
-fn window(base: u64, size: u64) -> ResourceWindow {
-    ResourceWindow::new(base, size).unwrap()
+fn window(base_bus_address: u64, size: u64) -> ResourceWindow {
+    ResourceWindow::new(base_bus_address, size).unwrap()
 }
 
 #[test]
@@ -280,7 +280,7 @@ fn a_pool_ending_at_the_top_allocates_without_overflow() {
     let pool = window(u64::MAX - 0xfff, 0x1000);
     let got = ledger.allocate_top_down(pool, 0x100, 0x100).unwrap();
     assert_eq!(got, window(u64::MAX - 0xff, 0x100));
-    assert_eq!(got.limit_physical_address(), u64::MAX);
+    assert_eq!(got.limit_bus_address(), u64::MAX);
     let next = ledger.allocate_top_down(pool, 0x100, 0x100).unwrap();
     assert_eq!(next, window(u64::MAX - 0x1ff, 0x100));
     let whole = window(0, u64::MAX);

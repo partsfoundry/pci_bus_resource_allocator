@@ -68,10 +68,10 @@ impl fmt::Display for RangeLedgerError {
             } => write!(
                 output,
                 "range {:#x}..={:#x} overlaps the recorded range {:#x}..={:#x}",
-                requested.base_physical_address(),
-                requested.limit_physical_address(),
-                existing.base_physical_address(),
-                existing.limit_physical_address(),
+                requested.base_bus_address(),
+                requested.limit_bus_address(),
+                existing.base_bus_address(),
+                existing.limit_bus_address(),
             ),
             Self::NoSpace => {
                 output.write_str("no aligned free block in the pool holds the request")
@@ -144,21 +144,21 @@ impl<'a> RangeLedger<'a> {
         if self.recorded_count == self.storage.len() {
             return Err(RangeLedgerError::Full);
         }
-        let pool_base = pool.base_physical_address();
+        let pool_base_bus_address = pool.base_bus_address();
         // The inclusive last address the next candidate may end at. Each recorded range bounds it
         // at most once, because the next limit lies below that range's base.
-        let mut limit = pool.limit_physical_address();
+        let mut limit_bus_address = pool.limit_bus_address();
         for _ in 0..=self.recorded_count {
-            let span = u128::from(limit) - u128::from(pool_base) + 1;
+            let span = u128::from(limit_bus_address) - u128::from(pool_base_bus_address) + 1;
             if span < u128::from(size_bytes) {
                 return Err(RangeLedgerError::NoSpace);
             }
-            let highest_base = limit - (size_bytes - 1);
-            let base = highest_base & !(alignment_bytes - 1);
-            if base < pool_base {
+            let highest_base_bus_address = limit_bus_address - (size_bytes - 1);
+            let base_bus_address = highest_base_bus_address & !(alignment_bytes - 1);
+            if base_bus_address < pool_base_bus_address {
                 return Err(RangeLedgerError::NoSpace);
             }
-            let Some(candidate) = ResourceWindow::new(base, size_bytes) else {
+            let Some(candidate) = ResourceWindow::new(base_bus_address, size_bytes) else {
                 return Err(RangeLedgerError::NoSpace);
             };
             match self.first_overlap(&candidate) {
@@ -167,10 +167,10 @@ impl<'a> RangeLedger<'a> {
                     return Ok(candidate);
                 }
                 Some(existing) => {
-                    if existing.base_physical_address() <= pool_base {
+                    if existing.base_bus_address() <= pool_base_bus_address {
                         return Err(RangeLedgerError::NoSpace);
                     }
-                    limit = existing.base_physical_address() - 1;
+                    limit_bus_address = existing.base_bus_address() - 1;
                 }
             }
         }
