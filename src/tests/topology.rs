@@ -337,6 +337,38 @@ fn reports_the_check_that_runs_first() {
     );
 }
 
+#[test]
+fn checks_the_functions_behind_a_bridge_too() {
+    let root = [bridge(0, 1, Some(1), 1)];
+    let behind = |functions: &[FunctionRequest]| refusal(&[&root, functions]);
+
+    let mut other = endpoint(1, 0);
+    other.bus_device_function =
+        BusDeviceFunction::with_segment_group(SegmentGroup::new(1), 1, 0, 0).unwrap();
+    assert_eq!(
+        behind(&[other]),
+        Err(TopologyError::MixedSegmentGroups {
+            function: other.bus_device_function,
+        })
+    );
+    let function = function_at(1, 0, 0);
+    assert_eq!(
+        behind(&[endpoint(1, 0), endpoint(1, 0)]),
+        Err(TopologyError::DuplicateFunction { function })
+    );
+    assert_eq!(
+        behind(&[with_register(endpoint(1, 0), 5, true)]),
+        Err(TopologyError::UpperHalfOutOfRange { function, slot: 5 })
+    );
+    assert_eq!(
+        refusal_within(&[&root, &[bridge(1, 0, None, 0)]], numbers(0, 2)),
+        Err(TopologyError::BusNumbersExhausted {
+            function: function_at(0, 1, 0),
+            ceiling: 2,
+        })
+    );
+}
+
 /// Whether the links make a tree of four buses, decided without the crate: by marking buses from
 /// bus 0 until nothing changes. `links` holds the holding bus and the child bus of each bridge.
 fn is_tree_of_four(links: &[(usize, Option<usize>)]) -> bool {
