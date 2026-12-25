@@ -211,6 +211,8 @@ The recorder writes each hunk's `Region:` line and replays the harness.
   plan when a bridge on the root bus or behind it is missing from the topology.
 - The root I/O window has no width check, so an I/O register that decodes 16 bits is not noticed
   when the window lies above `0xffff`.
+- A plan takes one window for each space of the root bus. When a host bridge has several ranges in
+  one space, the caller picks one, and the plan does not use the others.
 - A register that no window can reach refuses the whole plan; the planner does not leave one
   function out.
 - The planner can refuse a topology that has a valid assignment. It rounds a window up to its

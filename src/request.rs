@@ -61,6 +61,9 @@ impl BusNumbers {
 /// window gives `None` there, and prefetchable registers then use the memory window. The two memory
 /// windows may overlap.
 ///
+/// A plan takes one window for each space. When a host bridge has several ranges in one space, the
+/// caller picks one.
+///
 /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Names the windows of the root bus; considered RootWindows, which would fit the windows of a root port.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RootResources {
