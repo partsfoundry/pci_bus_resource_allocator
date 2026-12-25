@@ -27,9 +27,9 @@ function.
 - `BusTopology::new` accepts buses that form one tree from the root bus, numbered as their bridges
   say, with base address registers that fit their headers. It returns the first refusal as a
   `TopologyError`.
-- A base address register or expansion ROM register uses the window of its own
-  space, which `RootResources` and every bridge above it must have. A prefetchable register uses the
-  memory window where the prefetchable one is absent. The plan refuses a register that has neither.
+- A base address register or expansion ROM register uses the window of its own space, which
+  `RootResources` and every bridge above it must have. A prefetchable register uses the memory
+  window where the prefetchable one is absent. The plan refuses a register that has neither.
 - A plan sizes each bridge window from the leaves up: the sum of what is behind it, rounded up to a
   multiple of the larger of two values. These are the largest alignment there and the granularity of
   the window, 4 KiB for I/O and 1 MiB for memory. It refuses a window that the registers of the
