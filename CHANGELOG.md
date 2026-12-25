@@ -8,7 +8,7 @@ sentence beside it.
 - Add `pci_bus_resource_allocator` (provisional name) with the window types `ResourceWindow` and `ResourceSpace`. Add `RangeLedger`, which records assigned ranges, refuses overlaps and allocates the highest aligned block of a pool.
 - Add `BusTopology`, which checks once the buses, functions and bridges that a caller describes, and refuses with `TopologyError`. The crate now depends on `pci_configuration_space`.
 - Rename the ends of a `ResourceWindow` to `base_bus_address` and `limit_bus_address`. A window lies in the address space of the bus, which a bridge may translate to a different physical address.
-- Add `plan_bus_resources`, which plans the register writes that turn decode off and assign bus numbers to a checked topology, in storage the caller lends. It assigns no address.
+- Add `plan_bus_resources`, which plans the register writes that turn decode off and assign bus numbers to a checked topology, in storage the caller lends.
 - Take the windows of the root bus in `RootResources`, a new parameter of `plan_bus_resources`, and size every bridge window. A plan refuses a register that no window can reach, and a bridge window that its registers cannot describe.
 - Assign an address to every register, expansion ROM and bridge window in `plan_bus_resources`, write them and turn decode on again. `PlanStorage` gains `ranges`, and `PlanError` gains `TooFewRanges` and `NoSpace`.
 

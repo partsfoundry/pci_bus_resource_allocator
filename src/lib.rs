@@ -17,11 +17,10 @@
 //! caller reads the registers again, since a plan returns writes and not addresses, and enables an
 //! expansion ROM only while it reads it.
 //!
-//! [`ResourceWindow`] is an inclusive
-//! range of 64-bit bus addresses, [`ResourceSpace`] names the three pools a window can draw from,
-//! and [`RangeLedger`] records assigned ranges in caller-provided storage, refuses overlaps and
-//! picks the highest aligned free block of a pool. The crate is `no_std`, forbids `unsafe` code and
-//! depends on `pci_configuration_space` alone.
+//! [`ResourceWindow`] is an inclusive range of 64-bit bus addresses, [`ResourceSpace`] names the
+//! three pools a window can draw from, and [`RangeLedger`] records assigned ranges in
+//! caller-provided storage, refuses overlaps and picks the highest aligned free block of a pool.
+//! The crate is `no_std`, forbids `unsafe` code and depends on `pci_configuration_space` alone.
 //!
 //! Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Considered pci_bus_resource_allocator (chosen: it names the PCI bus resources the crate assigns, the word Linux uses for them), pci_resource_allocator (drops the bus that carries bus numbers and bridge windows) and pci_bus_planner (the ruling's word planner, but the crate assigns addresses and bus numbers, which allocator names).
 

@@ -19,7 +19,8 @@ A caller describes the buses that firmware numbered, `BusTopology` checks the de
 `plan_bus_resources` takes the windows of the root bus and returns the register writes to apply, in
 order. It refuses a topology when a register has no window, when a window sized by the rules here
 does not fit its bridge, or when a root window has no room. The crate reads no register, writes none
-and allocates nothing. Its one dependency is `pci_configuration_space`, whose types describe a function.
+and allocates nothing. Its one dependency is `pci_configuration_space`, whose types describe a
+function.
 
 - `BusRequest`, `FunctionRequest` and `BridgeRequest` describe each bus, function and bridge, and
   `BusNumbers` gives the root bus number and the ceiling of the numbers.
