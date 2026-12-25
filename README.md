@@ -18,8 +18,7 @@ A caller describes the buses that firmware numbered, `BusTopology` checks the de
 `plan_bus_resources` takes the windows of the root bus and returns the register writes to apply, in
 order. It refuses a topology when a register has no window or when a window sized by the rules here
 does not fit its bridge. The crate reads no register, writes none and allocates nothing. Its one
-dependency is `pci_configuration_space`, whose types
-describe a function.
+dependency is `pci_configuration_space`, whose types describe a function.
 
 - `BusRequest`, `FunctionRequest` and `BridgeRequest` describe each bus, function and bridge, and
   `BusNumbers` gives the root bus number and the ceiling of the numbers.
@@ -31,8 +30,8 @@ describe a function.
   memory window where the prefetchable one is absent. The plan refuses a register that has neither.
 - A plan sizes each bridge window from the leaves up: the sum of what is behind it, rounded up to
   the larger of two values. These are the largest alignment there and the granularity of the window,
-  4 KiB for I/O and 1 MiB for memory. It refuses a window that the registers of the bridge, or the registers behind
-  it, cannot describe.
+  4 KiB for I/O and 1 MiB for memory. It refuses a window that the registers of the bridge, or the
+  registers behind it, cannot describe.
 - A plan first turns memory and I/O decode off, so that no function claims a memory or I/O access.
   Configuration accesses still reach every function.
 - It then clears the numbers of the deepest bridge first and assigns the new ones from the root

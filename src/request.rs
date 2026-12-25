@@ -1,8 +1,8 @@
 //! The description of a Peripheral Component Interconnect (PCI) topology that a caller hands in.
 //!
 //! This module owns the request types: the bus numbers a plan may use, the windows of the root bus,
-//! and each bus, function and bridge as firmware numbered and sized them. The types hold what the caller read and check
-//! nothing about each other; [`BusTopology`](crate::BusTopology) does that.
+//! and each bus, function and bridge as firmware numbered and sized them. The types hold what the
+//! caller read and check nothing about each other; [`BusTopology`](crate::BusTopology) does that.
 
 use pci_configuration_space::{
     BaseAddressRegister, BusDeviceFunction, ExpansionRomBaseAddressRegister,
