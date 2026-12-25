@@ -27,6 +27,7 @@ doc-valid-idents = [
     "PlanBuffers",
     "PlanStorage",
     "RangeArena",
+    "RangeLedgerError",
     "ResourceSpace",
     "RootWindows",
     "WindowTooLarge",

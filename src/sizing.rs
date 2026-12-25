@@ -11,13 +11,13 @@ use pci_configuration_space::{BaseAddressRegister, BaseAddressRegisterSpace};
 use crate::plan::{BusStorage, PlanError, function_count};
 use crate::request::{BridgeRequest, BusRequest, FunctionKind, FunctionRequest, RootResources};
 use crate::walk::{first_position, last_position, next_position, previous_position};
-use crate::window::ResourceSpace;
+use crate::window::{ResourceSpace, ResourceWindow};
 
 /// The granularity of the input and output (I/O) window of a bridge.
-const IO_WINDOW_GRANULARITY_BYTES: u64 = 0x1000;
+pub(crate) const IO_WINDOW_GRANULARITY_BYTES: u64 = 0x1000;
 
 /// The granularity of both memory windows of a bridge.
-const MEMORY_WINDOW_GRANULARITY_BYTES: u64 = 0x10_0000;
+pub(crate) const MEMORY_WINDOW_GRANULARITY_BYTES: u64 = 0x10_0000;
 
 /// The highest address that a 16-bit window or register can take.
 const HIGHEST_16_BIT_BUS_ADDRESS: u64 = 0xffff;
@@ -68,6 +68,29 @@ pub(crate) struct Requirement {
     pub(crate) highest_bus_address: u64,
 }
 
+impl PerSpace<Option<ResourceWindow>> {
+    /// No window in any space.
+    pub(crate) const NO_WINDOWS: Self = Self {
+        io: None,
+        memory: None,
+        prefetchable_memory: None,
+    };
+}
+
+/// The register of a function that a request comes from.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum RequestSource {
+    /// A base address register.
+    Register {
+        /// The slot of the register.
+        slot: usize,
+        /// Whether the register takes the next slot too.
+        is_64_bit: bool,
+    },
+    /// The expansion read-only memory (ROM) register.
+    ExpansionRom,
+}
+
 impl Requirement {
     /// The requirement of nothing.
     pub(crate) const NONE: Self = Self {
@@ -95,7 +118,7 @@ impl Requirement {
 
 /// The space that holds a request for `wanted`, on a bus that has the spaces of `available`.
 /// Prefetchable memory falls back to memory.
-fn route(available: PerSpace<bool>, wanted: ResourceSpace) -> Option<ResourceSpace> {
+pub(crate) fn route(available: PerSpace<bool>, wanted: ResourceSpace) -> Option<ResourceSpace> {
     if *available.get(wanted) {
         Some(wanted)
     } else if wanted == ResourceSpace::PrefetchableMemory && available.memory {
@@ -127,15 +150,31 @@ fn register_request(register: &BaseAddressRegister) -> (ResourceSpace, Requireme
     (wanted, requirement)
 }
 
-/// The requests of a function: its base address registers in slot order, then its expansion ROM.
-fn requests(function: &FunctionRequest) -> impl Iterator<Item = (ResourceSpace, Requirement)> {
-    let registers = function.base_address_registers.iter().flatten();
+/// The requests of the registers of a function: its base address registers in slot order, then its
+/// expansion ROM.
+pub(crate) fn requests(
+    function: &FunctionRequest,
+) -> impl Iterator<Item = (RequestSource, ResourceSpace, Requirement)> {
+    let slots = function.base_address_registers.iter().enumerate();
+    let registers = slots.filter_map(|(slot, register)| {
+        let register = register.as_ref()?;
+        let source = RequestSource::Register {
+            slot,
+            is_64_bit: register.is_64_bit(),
+        };
+        let (wanted, requirement) = register_request(register);
+        Some((source, wanted, requirement))
+    });
     let expansion_rom = function.expansion_rom.iter().map(|expansion_rom| {
         let size_bytes = expansion_rom.size_bytes();
         let requirement = Requirement::of_register(size_bytes, HIGHEST_32_BIT_BUS_ADDRESS);
-        (ResourceSpace::Memory, requirement)
+        (
+            RequestSource::ExpansionRom,
+            ResourceSpace::Memory,
+            requirement,
+        )
     });
-    registers.map(register_request).chain(expansion_rom)
+    registers.chain(expansion_rom)
 }
 
 /// Records in `storage` the spaces each bus has, and refuses the first request in pre-order that
@@ -158,7 +197,7 @@ pub(crate) fn plan_availability(
         };
         let function = &buses[position.bus].functions[position.index];
         let available = storage[position.bus].available;
-        for (wanted, _) in requests(function) {
+        for (_, wanted, _) in requests(function) {
             if route(available, wanted).is_none() {
                 return Err(PlanError::WindowUnavailable {
                     function: function.bus_device_function,
@@ -199,7 +238,7 @@ pub(crate) fn plan_window_sizes(
         };
         let function = &buses[position.bus].functions[position.index];
         let bus = &mut storage[position.bus];
-        for (wanted, requirement) in requests(function) {
+        for (_, wanted, requirement) in requests(function) {
             // The availability pass refused every request that has no space.
             if let Some(space) = route(bus.available, wanted) {
                 bus.requirements.get_mut(space).add(requirement);
@@ -238,11 +277,21 @@ fn add_windows(
         if behind.size_bytes == 0 {
             continue;
         }
-        let (granularity_bytes, highest_bus_address) = window_limits(bridge, space);
-        let window = window_requirement(behind, granularity_bytes, highest_bus_address);
+        let window = bridge_window_requirement(behind, bridge, space);
         bus.requirements.get_mut(space).add(window.ok_or(space)?);
     }
     Ok(())
+}
+
+/// What the window of `bridge` in `space` needs for what is `behind` it, or `None` when the bridge
+/// cannot describe it. Call it only for a size above zero.
+pub(crate) fn bridge_window_requirement(
+    behind: Requirement,
+    bridge: &BridgeRequest,
+    space: ResourceSpace,
+) -> Option<Requirement> {
+    let (granularity_bytes, highest_bus_address) = window_limits(bridge, space);
+    window_requirement(behind, granularity_bytes, highest_bus_address)
 }
 
 /// The granularity of the window of `bridge` in `space`, and the highest address its registers
