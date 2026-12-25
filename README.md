@@ -28,10 +28,10 @@ dependency is `pci_configuration_space`, whose types describe a function.
 - A base address register or expansion read-only memory (ROM) register uses the window of its own
   space, which `RootResources` and every bridge above it must have. A prefetchable register uses the
   memory window where the prefetchable one is absent. The plan refuses a register that has neither.
-- A plan sizes each bridge window from the leaves up: the sum of what is behind it, rounded up to
-  the larger of two values. These are the largest alignment there and the granularity of the window,
-  4 KiB for I/O and 1 MiB for memory. It refuses a window that the registers of the bridge, or the
-  registers behind it, cannot describe.
+- A plan sizes each bridge window from the leaves up: the sum of what is behind it, rounded up to a
+  multiple of the larger of two values. These are the largest alignment there and the granularity of
+  the window, 4 KiB for I/O and 1 MiB for memory. It refuses a window that the registers of the
+  bridge, or the registers behind it, cannot describe.
 - A plan first turns memory and I/O decode off, so that no function claims a memory or I/O access.
   Configuration accesses still reach every function.
 - It then clears the numbers of the deepest bridge first and assigns the new ones from the root
@@ -214,7 +214,9 @@ The recorder writes each hunk's `Region:` line and replays the harness.
 - A register that no window can reach refuses the whole plan; the planner does not leave one
   function out.
 - The planner can refuse a topology that has a valid assignment. It rounds a window up to its
-  largest alignment, and it keeps a whole window below the lowest limit of what is behind it.
+  largest alignment, and it keeps a whole window below the lowest limit of what is behind it. A
+  prefetchable register uses the memory window only where the prefetchable one is absent, not where
+  it is too small.
 
 ## Minimum Rust version
 
