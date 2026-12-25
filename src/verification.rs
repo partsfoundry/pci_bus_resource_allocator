@@ -7,11 +7,13 @@
 //! ledger to a few slots so the model checker finishes; the candidate search is bounded by the
 //! number of recorded ranges plus one, which the loop bound in the source states. The topology
 //! harness proves the property a walk of the buses depends on: what the link checks accept is one
-//! tree, so following parent links ends at the root bus.
+//! tree, so following parent links ends at the root bus. The sizing harness proves the property a
+//! placement behind a bridge depends on: a window that the sizing returns holds what is behind it.
 
 use pci_configuration_space::BusDeviceFunction;
 
 use super::*;
+use crate::sizing::{Requirement, window_requirement};
 use crate::topology::check_links;
 
 /// Any window the constructor accepts.
@@ -177,5 +179,46 @@ fn an_accepted_topology_is_one_tree() {
             current = above;
         }
         assert!(current == 0);
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.a_bridge_window_holds_what_is_behind_it.patch`
+/// **A bridge window holds what is behind it, and a refusal is right.** For any size from 1 to
+/// 2^80, any power of two alignment, either granularity and any highest addresses: a returned
+/// window is at least as large as the requirement, is a multiple of its alignment, is aligned at
+/// least as strictly as the requirement and the granularity, and its size minus one is at most both
+/// highest addresses. A refusal means that the size rounded up to the larger alignment does not fit
+/// a `u64` or ends above the lower highest address.
+#[kani::proof]
+fn a_bridge_window_holds_what_is_behind_it() {
+    let shift: u32 = kani::any();
+    kani::assume(shift < u64::BITS);
+    let behind = Requirement {
+        size_bytes: kani::any(),
+        alignment_bytes: 1 << shift,
+        highest_bus_address: kani::any(),
+    };
+    kani::assume(behind.size_bytes >= 1 && behind.size_bytes <= 1 << 80);
+    let granularity_bytes: u64 = if kani::any() { 0x1000 } else { 0x10_0000 };
+    let highest_bus_address: u64 = kani::any();
+    let lower_highest_bus_address = behind.highest_bus_address.min(highest_bus_address);
+    match window_requirement(behind, granularity_bytes, highest_bus_address) {
+        Some(window) => {
+            kani::cover!(true, "a window is returned");
+            assert!(window.size_bytes >= behind.size_bytes);
+            assert!(window.alignment_bytes.is_power_of_two());
+            assert!(window.size_bytes & u128::from(window.alignment_bytes - 1) == 0);
+            assert!(window.alignment_bytes >= behind.alignment_bytes);
+            assert!(window.alignment_bytes >= granularity_bytes);
+            assert!(window.size_bytes - 1 <= u128::from(lower_highest_bus_address));
+        }
+        None => {
+            let mask = u128::from(behind.alignment_bytes.max(granularity_bytes)) - 1;
+            let rounded_size_bytes = (behind.size_bytes + mask) & !mask;
+            assert!(
+                rounded_size_bytes > u128::from(u64::MAX)
+                    || rounded_size_bytes - 1 > u128::from(lower_highest_bus_address)
+            );
+        }
     }
 }

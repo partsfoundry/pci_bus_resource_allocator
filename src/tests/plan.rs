@@ -9,7 +9,14 @@ use super::topology::{
 };
 use crate::{
     BusNumbers, BusRequest, BusStorage, BusTopology, FunctionKind, FunctionRequest, PlanError,
-    PlanStorage, RegisterWrite, plan_bus_resources,
+    PlanStorage, RegisterWrite, RootResources, plan_bus_resources,
+};
+
+/// No root window: the buses of these tests have no register.
+const NO_ROOT_RESOURCES: RootResources = RootResources {
+    io: None,
+    memory: None,
+    prefetchable_memory: None,
 };
 
 /// The plan of these buses with storage of these lengths.
@@ -28,6 +35,7 @@ fn planned_with(
     let mut writes = vec![RegisterWrite::EMPTY; write_entries];
     plan_bus_resources(
         &topology,
+        NO_ROOT_RESOURCES,
         PlanStorage {
             writes: &mut writes,
             buses: &mut bus_storage,
@@ -231,7 +239,7 @@ fn plans_the_same_in_storage_that_held_another_plan() {
             writes: &mut writes,
             buses: &mut bus_storage,
         };
-        let reused = plan_bus_resources(&topology, storage).unwrap();
+        let reused = plan_bus_resources(&topology, NO_ROOT_RESOURCES, storage).unwrap();
         assert_eq!(reused, planned(functions, numbers(0, 256)));
     }
 }

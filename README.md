@@ -15,15 +15,23 @@ that shows what turns it red.
 ## What it does
 
 A caller describes the buses that firmware numbered, `BusTopology` checks the description, and
-`plan_bus_resources` returns the register writes to apply, in order. The crate reads no register,
-writes none and allocates nothing. Its one dependency is `pci_configuration_space`, whose types
-describe a function.
+`plan_bus_resources` takes the windows of the root bus and returns the register writes to apply, in
+order. It refuses a topology when a register has no window or when a window sized by the rules here
+does not fit its bridge. The crate reads no register, writes none and allocates nothing. Its one
+dependency is `pci_configuration_space`, whose types describe a function.
 
 - `BusRequest`, `FunctionRequest` and `BridgeRequest` describe each bus, function and bridge, and
   `BusNumbers` gives the root bus number and the ceiling of the numbers.
 - `BusTopology::new` accepts buses that form one tree from the root bus, numbered as their bridges
   say, with base address registers that fit their headers. It returns the first refusal as a
   `TopologyError`.
+- A base address register or expansion read-only memory (ROM) register uses the window of its own
+  space, which `RootResources` and every bridge above it must have. A prefetchable register uses the
+  memory window where the prefetchable one is absent. The plan refuses a register that has neither.
+- A plan sizes each bridge window from the leaves up: the sum of what is behind it, rounded up to a
+  multiple of the larger of two values. These are the largest alignment there and the granularity of
+  the window, 4 KiB for I/O and 1 MiB for memory. It refuses a window that the registers of the
+  bridge, or the registers behind it, cannot describe.
 - A plan first turns memory and I/O decode off, so that no function claims a memory or I/O access.
   Configuration accesses still reach every function.
 - It then clears the numbers of the deepest bridge first and assigns the new ones from the root
@@ -51,7 +59,8 @@ buses with the bridge pointing back at the root bus:
 ```rust
 use pci_bus_resource_allocator::{
     BridgeRequest, BusNumbers, BusRequest, BusStorage, BusTopology, FunctionKind,
-    FunctionRequest, PlanStorage, RegisterWrite, TopologyError, plan_bus_resources,
+    FunctionRequest, PlanStorage, RegisterWrite, ResourceWindow, RootResources, TopologyError,
+    plan_bus_resources,
 };
 use pci_configuration_space::BusDeviceFunction;
 
@@ -83,7 +92,13 @@ let topology = BusTopology::new(&buses, bus_numbers).unwrap();
 let mut writes = [RegisterWrite::EMPTY; 8];
 let mut bus_storage = [BusStorage::EMPTY; 2];
 let storage = PlanStorage { writes: &mut writes, buses: &mut bus_storage };
-let plan = plan_bus_resources(&topology, storage).unwrap();
+// The windows of the root bus. This host bridge has no I/O window and no prefetchable one.
+let root_resources = RootResources {
+    io: None,
+    memory: ResourceWindow::new(0x8000_0000, 0x1000_0000),
+    prefetchable_memory: None,
+};
+let plan = plan_bus_resources(&topology, root_resources, storage).unwrap();
 // The last write gives the bridge primary 0, secondary 1 and subordinate 1.
 assert_eq!(plan.last().unwrap().value, 0x0001_0100);
 
@@ -126,6 +141,9 @@ assert_eq!(second.base_bus_address(), 0x800e_f000);
 - For three buses and four bridges, child bus links that the link checks of `BusTopology::new`
   accept make one tree from the root bus (`an_accepted_topology_is_one_tree`). This covers the
   link checks only.
+- A bridge window that the sizing returns is large enough and aligned for what is behind it, and its
+  size stays within both highest addresses. A refusal is right. This holds for any size up to 2^80
+  (`a_bridge_window_holds_what_is_behind_it`).
 
 ## Building and testing
 
@@ -143,7 +161,7 @@ cargo build --lib --target x86_64-unknown-none
 Install Kani first: `cargo install --locked kani-verifier --version 0.68.0`, then
 `cargo kani setup`. The setup step downloads a model checker, so it needs network access.
 
-`cargo kani` runs the four harnesses in about 120 seconds with a peak of about 0.5 gigabytes of
+`cargo kani` runs the five harnesses in about 160 seconds with a peak of about 0.6 gigabytes of
 memory, as measured on one machine with `/usr/bin/time -v cargo kani`. To run one harness, give its full
 path:
 
@@ -155,7 +173,7 @@ A passing run prints lines that look alarming and mean nothing. These are the `u
 feature` warning, the `Found the following unsupported constructs` warning, the `aborting path on
 assume(false)` lines, checks described as unreachable code, and the future-compatibility warnings
 Kani's toolchain raises. The answer is the last line:
-`Complete - 4 successfully verified harnesses, 0 failures, 4 total.`
+`Complete - 5 successfully verified harnesses, 0 failures, 5 total.`
 
 ### Running one falsification patch
 
@@ -191,6 +209,16 @@ The recorder writes each hunk's `Region:` line and replays the harness.
 - The crate cannot see a function that the caller leaves out. A bridge left out keeps the bus
   numbers firmware gave it, and a plan can give the same numbers to another bridge. Do not apply a
   plan when a bridge on the root bus or behind it is missing from the topology.
+- The root I/O window has no width check, so an I/O register that decodes 16 bits is not noticed
+  when the window lies above `0xffff`.
+- A plan takes one window for each space of the root bus. When a host bridge has several ranges in
+  one space, the caller picks one, and the plan does not use the others.
+- A register that no window can reach refuses the whole plan; the planner does not leave one
+  function out.
+- The planner can refuse a topology that has a valid assignment. It rounds a window up to its
+  largest alignment, and it keeps a whole window below the lowest limit of what is behind it. A
+  prefetchable register uses the memory window only where the prefetchable one is absent, not where
+  it is too small.
 
 ## Minimum Rust version
 

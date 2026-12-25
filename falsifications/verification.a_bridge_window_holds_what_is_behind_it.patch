@@ -1,0 +1,20 @@
+Falsifies `pci_bus_resource_allocator::verification::a_bridge_window_holds_what_is_behind_it`.
+
+The defect: `window_requirement` leaves out the rounding and takes the size of what is behind the bridge as the size of the window, so the window is not a multiple of its alignment, and the bridge registers cannot describe it.
+
+Expected to fail: the harness's check that the size of a returned window is a multiple of its alignment.
+
+Region: 1 src/sizing.rs window_requirement sha256:ae6d4f85c6b8a525d73ee5ea9e96734f106a8455ade887c14b55151bd14e77b5
+
+diff --git a/src/sizing.rs b/src/sizing.rs
+--- a/src/sizing.rs
++++ b/src/sizing.rs
+@@ -282,7 +282,7 @@
+     let alignment_bytes = behind.alignment_bytes.max(granularity_bytes);
+     // The alignment is a power of two, so a mask rounds up to a multiple of it.
+     let mask = u128::from(alignment_bytes) - 1;
+-    let size_bytes = (behind.size_bytes + mask) & !mask;
++    let size_bytes = behind.size_bytes;
+     let highest_bus_address = behind.highest_bus_address.min(highest_bus_address);
+     let limit_offset = u64::try_from(size_bytes).ok()? - 1;
+     (limit_offset <= highest_bus_address).then_some(Requirement {
