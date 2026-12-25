@@ -678,7 +678,7 @@ fn window_of_bus(
     panic!("no bridge names bus {bus}");
 }
 
-/// Whether a register of the wanted kind is on `bus` or behind it.
+/// The decode bits that the registers of `function` and of everything behind it need.
 fn needs(functions: &Buses, function: &FunctionRequest) -> u16 {
     let mut bits = 0;
     for register in function.base_address_registers.iter().flatten() {

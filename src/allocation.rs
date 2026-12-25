@@ -118,10 +118,9 @@ pub(crate) fn needed_ranges(buses: &[BusRequest<'_>], storage: &[BusStorage]) ->
         let mut memory = 0;
         for function in request.functions {
             for request in function_requests(function, &storage[bus], storage) {
-                if request.space == ResourceSpace::Io {
-                    io += 1;
-                } else {
-                    memory += 1;
+                match request.space {
+                    ResourceSpace::Io => io += 1,
+                    ResourceSpace::Memory | ResourceSpace::PrefetchableMemory => memory += 1,
                 }
             }
         }
@@ -308,7 +307,8 @@ pub(crate) fn io_window_values(window: Option<ResourceWindow>) -> (u32, u32) {
     let limit = (limit_bus_address >> 8) as u32 & 0xf0;
     let base_upper = (base_bus_address >> 16) as u32 & 0xffff;
     let limit_upper = (limit_bus_address >> 16) as u32 & 0xffff;
-    (base | limit << 8, base_upper | limit_upper << 16)
+    // The parts share no bit, so each sum neither carries nor overflows.
+    (base + (limit << 8), base_upper + (limit_upper << 16))
 }
 
 /// The value of a memory base and limit double word.
@@ -316,7 +316,8 @@ pub(crate) fn memory_window_value(window: Option<ResourceWindow>) -> u32 {
     let (base_bus_address, limit_bus_address) = ends(window, MEMORY_WINDOW_GRANULARITY_BYTES);
     let base = (base_bus_address >> 16) as u32 & 0xfff0;
     let limit = (limit_bus_address >> 16) as u32 & 0xfff0;
-    base | limit << 16
+    // The parts share no bit, so the sum neither carries nor overflows.
+    base + (limit << 16)
 }
 
 /// The values of the prefetchable memory base and limit double word, of the upper 32 bits of the
