@@ -9,10 +9,12 @@
 //! harness proves the property a walk of the buses depends on: what the link checks accept is one
 //! tree, so following parent links ends at the root bus. The sizing harness proves the property a
 //! placement behind a bridge depends on: a window that the sizing returns holds what is behind it.
+//! The window harness proves that the registers a plan writes for a window describe that window.
 
 use pci_configuration_space::BusDeviceFunction;
 
 use super::*;
+use crate::allocation::{io_window_values, memory_window_value, prefetchable_memory_window_values};
 use crate::sizing::{Requirement, window_requirement};
 use crate::topology::check_links;
 
@@ -221,4 +223,66 @@ fn a_bridge_window_holds_what_is_behind_it() {
             );
         }
     }
+}
+
+/// Any window aligned to `granularity_bytes`, of a multiple of it, that ends at or below
+/// `highest_bus_address`, or no window.
+fn any_bridge_window(granularity_bytes: u64, highest_bus_address: u64) -> Option<ResourceWindow> {
+    if kani::any() {
+        return None;
+    }
+    let window = any_window();
+    kani::assume(window.base_bus_address() & (granularity_bytes - 1) == 0);
+    kani::assume(window.size_bytes() & (granularity_bytes - 1) == 0);
+    kani::assume(window.limit_bus_address() <= highest_bus_address);
+    Some(window)
+}
+
+/// The decoded ends of a window are its own, and a closed one has its base above its limit.
+fn assert_reads_back(
+    window: Option<ResourceWindow>,
+    base_bus_address: u64,
+    limit_bus_address: u64,
+) {
+    match window {
+        Some(window) => {
+            assert!(base_bus_address == window.base_bus_address());
+            assert!(limit_bus_address == window.limit_bus_address());
+        }
+        None => assert!(base_bus_address > limit_bus_address),
+    }
+}
+
+/// The first and last address of a memory base and limit double word, by the rule of the PCI-to-PCI
+/// bridge specification.
+fn decoded_memory_window(value: u32) -> (u64, u64) {
+    let base = u64::from(value & 0xfff0) << 16;
+    let limit = (u64::from((value >> 16) & 0xfff0) << 16) | 0xf_ffff;
+    (base, limit)
+}
+
+/// Falsification: replayable `falsifications/verification.a_written_window_reads_back_as_its_range.patch`
+/// **A written window reads back as its range.** For any window aligned to its granularity, of a
+/// multiple of it, within the addresses the registers can hold, the base and limit decoded by the
+/// rule of the PCI-to-PCI bridge specification are the first and last address of the window. For
+/// no window, the decoded base is above the decoded limit.
+#[kani::proof]
+fn a_written_window_reads_back_as_its_range() {
+    let io = any_bridge_window(0x1000, 0xffff_ffff);
+    let (value, upper) = io_window_values(io);
+    let base = (u64::from(value & 0xf0) << 8) | (u64::from(upper & 0xffff) << 16);
+    let limit = (u64::from(value & 0xf000)) | (u64::from(upper >> 16) << 16) | 0xfff;
+    kani::cover!(io.is_some(), "an open I/O window");
+    assert_reads_back(io, base, limit);
+
+    let memory = any_bridge_window(0x10_0000, 0xffff_ffff);
+    let (base, limit) = decoded_memory_window(memory_window_value(memory));
+    assert_reads_back(memory, base, limit);
+
+    let prefetchable = any_bridge_window(0x10_0000, u64::MAX);
+    let (value, base_upper, limit_upper) = prefetchable_memory_window_values(prefetchable);
+    let (base, limit) = decoded_memory_window(value);
+    let base = base | (u64::from(base_upper) << 32);
+    let limit = limit | (u64::from(limit_upper) << 32);
+    assert_reads_back(prefetchable, base, limit);
 }

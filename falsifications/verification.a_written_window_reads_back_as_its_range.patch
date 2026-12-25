@@ -1,0 +1,23 @@
+Falsifies `pci_bus_resource_allocator::verification::a_written_window_reads_back_as_its_range`.
+
+The defect: `io_window_values` leaves the upper half of the limit out of the double word at offset 0x30, so an I/O window that ends above 64 KiB reads back with a limit below the one written.
+
+Expected to fail: the harness's check that the decoded limit is the last address of the window.
+
+Region: 1 src/allocation.rs io_window_values sha256:874eef01cac8cdd4680561092c9402098969c81ccad05b27d9b1f9910c9590e4
+
+diff --git a/src/allocation.rs b/src/allocation.rs
+index 2e048b0..5c99d1d 100644
+--- a/src/allocation.rs
++++ b/src/allocation.rs
+@@ -306,9 +306,8 @@
+     let base = (base_bus_address >> 8) as u32 & 0xf0;
+     let limit = (limit_bus_address >> 8) as u32 & 0xf0;
+     let base_upper = (base_bus_address >> 16) as u32 & 0xffff;
+-    let limit_upper = (limit_bus_address >> 16) as u32 & 0xffff;
+     // The parts share no bit, so each sum neither carries nor overflows.
+-    (base + (limit << 8), base_upper + (limit_upper << 16))
++    (base + (limit << 8), base_upper)
+ }
+ 
+ /// The value of a memory base and limit double word.

@@ -58,8 +58,9 @@ impl BusNumbers {
 /// they can differ from the addresses of the processor.
 ///
 /// `None` means that the host bridge has no such window. A machine without a separate prefetchable
-/// window gives `None` there, and prefetchable registers then use the memory window. The two memory
-/// windows may overlap.
+/// window gives `None` there, and prefetchable registers then use the memory window. `memory` and
+/// `prefetchable_memory` may overlap or be equal, and no address is given out twice. A window that
+/// starts at address 0 lets a register be placed at 0, which some software reads as unassigned.
 ///
 /// A plan takes one window for each space. When a host bridge has several ranges in one space, the
 /// caller picks one.

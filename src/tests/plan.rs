@@ -33,12 +33,14 @@ fn planned_with(
     let topology = BusTopology::new(&buses, bus_numbers).unwrap();
     let mut bus_storage = vec![BusStorage::EMPTY; bus_entries];
     let mut writes = vec![RegisterWrite::EMPTY; write_entries];
+    let mut ranges = [None; 64];
     plan_bus_resources(
         &topology,
         NO_ROOT_RESOURCES,
         PlanStorage {
             writes: &mut writes,
             buses: &mut bus_storage,
+            ranges: &mut ranges,
         },
     )
     .map(<[RegisterWrite]>::to_vec)
@@ -46,7 +48,7 @@ fn planned_with(
 
 /// The plan of these buses with ample storage.
 fn planned(functions: &[Vec<FunctionRequest>], bus_numbers: BusNumbers) -> Vec<RegisterWrite> {
-    planned_with(functions, bus_numbers, functions.len(), 1024).unwrap()
+    planned_with(functions, bus_numbers, functions.len(), 4096).unwrap()
 }
 
 fn command_write(function: BusDeviceFunction, value: u16) -> RegisterWrite {
@@ -63,6 +65,23 @@ fn numbers_write(function: BusDeviceFunction, value: u32) -> RegisterWrite {
         register: BUS_NUMBERS_REGISTER,
         value,
     }
+}
+
+/// The six writes that close all windows of a bridge.
+fn closed_windows(function: BusDeviceFunction) -> [RegisterWrite; 6] {
+    let write = |offset, value| RegisterWrite {
+        function,
+        register: Register::new(offset),
+        value,
+    };
+    [
+        write(0x1c, 0x0000_0010),
+        write(0x30, 0),
+        write(0x20, 0x0000_0010),
+        write(0x24, 0x0000_0010),
+        write(0x28, 0),
+        write(0x2c, 0),
+    ]
 }
 
 fn with_command(mut function: FunctionRequest, command: u16) -> FunctionRequest {
@@ -134,16 +153,19 @@ fn returns_the_whole_write_list_in_order() {
     let mut leaf = with_command(endpoint(5, 0), 0x0142);
     leaf.bus_device_function = function_at(5, 3, 0);
     let behind = vec![with_command(bridge(5, 2, Some(2), 6), 0x0004), leaf];
+    let mut expected = vec![
+        command_write(function_at(0, 1, 0), 0x0004),
+        command_write(function_at(5, 3, 0), 0x0140),
+        numbers_write(function_at(5, 2, 0), 0),
+        numbers_write(function_at(0, 1, 0), 0),
+        numbers_write(function_at(0, 1, 0), 0x0002_0100),
+        numbers_write(function_at(1, 2, 0), 0x0002_0201),
+    ];
+    expected.extend(closed_windows(function_at(0, 1, 0)));
+    expected.extend(closed_windows(function_at(1, 2, 0)));
     assert_eq!(
         planned(&[root, behind, Vec::new()], numbers(0, 256)),
-        [
-            command_write(function_at(0, 1, 0), 0x0004),
-            command_write(function_at(5, 3, 0), 0x0140),
-            numbers_write(function_at(5, 2, 0), 0),
-            numbers_write(function_at(0, 1, 0), 0),
-            numbers_write(function_at(0, 1, 0), 0x0002_0100),
-            numbers_write(function_at(1, 2, 0), 0x0002_0201),
-        ]
+        expected
     );
 }
 
@@ -156,31 +178,34 @@ fn keeps_the_segment_group_in_every_write() {
     root.bus_device_function = in_group(0, 1);
     let mut behind = with_command(bridge(5, 2, None, 0), 0x0002);
     behind.bus_device_function = in_group(5, 2);
+    let mut expected = vec![
+        command_write(in_group(0, 1), 0),
+        command_write(in_group(5, 2), 0),
+        numbers_write(in_group(5, 2), 0),
+        numbers_write(in_group(0, 1), 0),
+        numbers_write(in_group(0, 1), 0x0002_0100),
+        numbers_write(in_group(1, 2), 0x0002_0201),
+    ];
+    expected.extend(closed_windows(in_group(0, 1)));
+    expected.extend(closed_windows(in_group(1, 2)));
     assert_eq!(
         planned(&[vec![root], vec![behind]], numbers(0, 256)),
-        [
-            command_write(in_group(0, 1), 0),
-            command_write(in_group(5, 2), 0),
-            numbers_write(in_group(5, 2), 0),
-            numbers_write(in_group(0, 1), 0),
-            numbers_write(in_group(0, 1), 0x0002_0100),
-            numbers_write(in_group(1, 2), 0x0002_0201),
-        ]
+        expected
     );
 }
 
 #[test]
 fn gives_one_number_to_a_bridge_with_no_described_bus() {
     let root = vec![bridge(0, 1, None, 0), bridge(0, 2, None, 0)];
-    assert_eq!(
-        planned(&[root], numbers(0, 256)),
-        [
-            numbers_write(function_at(0, 2, 0), 0),
-            numbers_write(function_at(0, 1, 0), 0),
-            numbers_write(function_at(0, 1, 0), 0x0001_0100),
-            numbers_write(function_at(0, 2, 0), 0x0002_0200),
-        ]
-    );
+    let mut expected = vec![
+        numbers_write(function_at(0, 2, 0), 0),
+        numbers_write(function_at(0, 1, 0), 0),
+        numbers_write(function_at(0, 1, 0), 0x0001_0100),
+        numbers_write(function_at(0, 2, 0), 0x0002_0200),
+    ];
+    expected.extend(closed_windows(function_at(0, 1, 0)));
+    expected.extend(closed_windows(function_at(0, 2, 0)));
+    assert_eq!(planned(&[root], numbers(0, 256)), expected);
 }
 
 #[test]
@@ -192,10 +217,11 @@ fn numbers_a_chain_of_255_bridges_up_to_the_ceiling() {
         })
         .collect();
     let writes = planned(&chain, numbers(0, 256));
-    assert_eq!(writes.len(), 510);
+    // Each bridge has its bus numbers cleared and assigned, and its six windows closed.
+    assert_eq!(writes.len(), 255 * 8);
     assert_eq!(
-        writes.last(),
-        Some(&numbers_write(function_at(254, 0, 0), 0x00ff_fffe))
+        writes[509],
+        numbers_write(function_at(254, 0, 0), 0x00ff_fffe)
     );
 }
 
@@ -203,15 +229,15 @@ fn numbers_a_chain_of_255_bridges_up_to_the_ceiling() {
 fn reports_the_length_that_short_storage_needs() {
     let buses = [vec![bridge(0, 1, Some(1), 1)], Vec::new()];
     let bus_numbers = numbers(0, 256);
-    let needed = Err(PlanError::TooFewWrites { needed: 2 });
-    assert_eq!(planned_with(&buses, bus_numbers, 2, 1), needed);
+    let needed = Err(PlanError::TooFewWrites { needed: 8 });
+    assert_eq!(planned_with(&buses, bus_numbers, 2, 7), needed);
     assert_eq!(planned_with(&buses, bus_numbers, 2, 0), needed);
     assert_eq!(
         planned_with(&buses, bus_numbers, 1, 0),
         Err(PlanError::TooFewBuses { needed: 2 })
     );
-    let exact = planned_with(&buses, bus_numbers, 2, 2).unwrap();
-    assert_eq!(exact.len(), 2);
+    let exact = planned_with(&buses, bus_numbers, 2, 8).unwrap();
+    assert_eq!(exact.len(), 8);
     assert_eq!(planned_with(&buses, bus_numbers, 5, 9), Ok(exact));
 }
 
@@ -228,7 +254,8 @@ fn plans_the_same_in_storage_that_held_another_plan() {
         vec![endpoint(2, 0)],
     ];
     let mut bus_storage = [BusStorage::EMPTY; 3];
-    let mut writes = [RegisterWrite::EMPTY; 16];
+    let mut writes = [RegisterWrite::EMPTY; 64];
+    let mut ranges = [None; 8];
     for functions in [&nested, &crossed] {
         let buses: Vec<_> = functions
             .iter()
@@ -238,6 +265,7 @@ fn plans_the_same_in_storage_that_held_another_plan() {
         let storage = PlanStorage {
             writes: &mut writes,
             buses: &mut bus_storage,
+            ranges: &mut ranges,
         };
         let reused = plan_bus_resources(&topology, NO_ROOT_RESOURCES, storage).unwrap();
         assert_eq!(reused, planned(functions, numbers(0, 256)));

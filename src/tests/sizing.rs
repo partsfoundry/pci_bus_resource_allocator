@@ -18,7 +18,7 @@ type Buses = Vec<Vec<FunctionRequest>>;
 
 /// All three root windows.
 fn all_windows() -> RootResources {
-    let window = ResourceWindow::new(0, 0x1_0000);
+    let window = ResourceWindow::new(0, u64::MAX);
     RootResources {
         io: window,
         memory: window,
@@ -55,9 +55,11 @@ fn planned_in(
         .map(|functions| BusRequest { functions })
         .collect();
     let topology = BusTopology::new(&buses, numbers(0, 256)).unwrap();
+    let mut ranges = [None; 64];
     let storage = PlanStorage {
         writes,
         buses: bus_storage,
+        ranges: &mut ranges,
     };
     plan_bus_resources(&topology, root_resources, storage).map(<[RegisterWrite]>::to_vec)
 }
@@ -491,14 +493,14 @@ fn answers_the_same_in_storage_that_held_another_plan() {
     let fits = behind(plain(0, 1, 1), &[(IO_TYPE_BITS, 4)]);
     let bare = behind(without_io, &[(MEMORY_32_BIT_TYPE_BITS, 16)]);
     let mut bus_storage = [BusStorage::EMPTY; 2];
-    let mut writes = [RegisterWrite::EMPTY; 16];
+    let mut writes = [RegisterWrite::EMPTY; 64];
     for functions in [&wide, &fits, &bare, &fits, &wide] {
         let reused = planned_in(functions, all_windows(), &mut bus_storage, &mut writes);
         let fresh = planned_in(
             functions,
             all_windows(),
             &mut [BusStorage::EMPTY; 2],
-            &mut [RegisterWrite::EMPTY; 16],
+            &mut [RegisterWrite::EMPTY; 64],
         );
         assert_eq!(reused, fresh);
     }

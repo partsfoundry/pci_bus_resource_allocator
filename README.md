@@ -6,7 +6,8 @@
 [![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/pci_bus_resource_allocator/blob/main/Cargo.toml)
 
 A planner of Peripheral Component Interconnect (PCI) bus resources, in `no_std` Rust with no
-allocation. In this version a plan turns decode off and assigns bus numbers only.
+allocation. A plan assigns bus numbers and an address to every register, expansion read-only
+memory (ROM) and bridge window, writes them and turns decode on again.
 
 The crate is `no_std`-friendly and dual licensed `MIT OR Apache-2.0`. The properties under
 "What is proven" are Kani harnesses in the tree, and each harness carries a falsification patch
@@ -16,16 +17,17 @@ that shows what turns it red.
 
 A caller describes the buses that firmware numbered, `BusTopology` checks the description, and
 `plan_bus_resources` takes the windows of the root bus and returns the register writes to apply, in
-order. It refuses a topology when a register has no window or when a window sized by the rules here
-does not fit its bridge. The crate reads no register, writes none and allocates nothing. Its one
-dependency is `pci_configuration_space`, whose types describe a function.
+order. It refuses a topology when a register has no window, when a window sized by the rules here
+does not fit its bridge, or when a root window has no room. The crate reads no register, writes none
+and allocates nothing. Its one dependency is `pci_configuration_space`, whose types describe a
+function.
 
 - `BusRequest`, `FunctionRequest` and `BridgeRequest` describe each bus, function and bridge, and
   `BusNumbers` gives the root bus number and the ceiling of the numbers.
 - `BusTopology::new` accepts buses that form one tree from the root bus, numbered as their bridges
   say, with base address registers that fit their headers. It returns the first refusal as a
   `TopologyError`.
-- A base address register or expansion read-only memory (ROM) register uses the window of its own
+- A base address register or expansion ROM register uses the window of its own
   space, which `RootResources` and every bridge above it must have. A prefetchable register uses the
   memory window where the prefetchable one is absent. The plan refuses a register that has neither.
 - A plan sizes each bridge window from the leaves up: the sum of what is behind it, rounded up to a
@@ -36,6 +38,12 @@ dependency is `pci_configuration_space`, whose types describe a function.
   Configuration accesses still reach every function.
 - It then clears the numbers of the deepest bridge first and assigns the new ones from the root
   down, so each write still reaches its bridge.
+- It places the requests of each bus from the root down, from the largest alignment down and from
+  the top of each window. A bridge window holds everything behind it, and a bridge with nothing
+  behind it in a space has that window closed. The expansion ROM stays disabled.
+- The last writes turn decode on for the spaces each function has registers in, the deepest
+  bridges first. The bus master bit stays as the caller gave it, and a bridge needs that bit on for
+  the devices behind it to start transactions.
 - `ResourceWindow` is a nonzero range of 64-bit bus addresses, given as a base address and a
   size in bytes. The constructor refuses a zero size and a range that runs past the top of the
   address space, and accepts one that ends exactly at `u64::MAX`. Two windows overlap when they
@@ -51,10 +59,15 @@ dependency is `pci_configuration_space`, whose types describe a function.
 A caller supplies the pool as a `ResourceWindow`, the size and alignment of each request, and the
 storage slice. The ledger checks overlap only against the ranges in its own storage.
 
+Before a plan, stop every driver and every bus master, and clear the Industry Standard Architecture
+(ISA) Enable and Video Graphics Array (VGA) Enable bits of each bridge (see BUGS). After it, read
+the registers again, since a plan returns writes and not addresses. Enable an expansion ROM only
+while you read it.
+
 ## EXAMPLES
 
-The plan of a bridge on the root bus with one endpoint behind it, then the refusal of the same
-buses with the bridge pointing back at the root bus:
+The plan of a bridge on the root bus with one endpoint behind it, which has one memory register,
+then the refusal of the same buses with the bridge pointing back at the root bus:
 
 ```rust
 use pci_bus_resource_allocator::{
@@ -62,15 +75,45 @@ use pci_bus_resource_allocator::{
     FunctionRequest, PlanStorage, RegisterWrite, ResourceWindow, RootResources, TopologyError,
     plan_bus_resources,
 };
-use pci_configuration_space::BusDeviceFunction;
+use pci_configuration_space::{
+    BaseAddressRegisterSlot, BusDeviceFunction, ConfigurationAccess, Register,
+    read_base_address_register,
+};
+use core::cell::Cell;
 
-let endpoint = FunctionRequest {
-    bus_device_function: BusDeviceFunction::new(1, 0, 0).unwrap(),
+// A stand-in for the hardware: a register that decodes 4 KiB of memory.
+struct OneRegister {
+    probing: Cell<bool>,
+}
+
+impl ConfigurationAccess for OneRegister {
+    fn read_u32(&self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+        if register.offset() == 0x10 && self.probing.get() { 0xffff_f000 } else { 0 }
+    }
+
+    fn write_u32(&self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
+        if register.offset() == 0x10 {
+            self.probing.set(value == u32::MAX);
+        }
+    }
+}
+
+let address = BusDeviceFunction::new(1, 0, 0).unwrap();
+let access = OneRegister { probing: Cell::new(false) };
+let Ok(BaseAddressRegisterSlot::Sized(register)) =
+    read_base_address_register(address, &access, 0)
+else {
+    panic!("the register was not sized");
+};
+
+let mut endpoint = FunctionRequest {
+    bus_device_function: address,
     kind: FunctionKind::Endpoint,
     command: 0,
     base_address_registers: [None; 6],
     expansion_rom: None,
 };
+endpoint.base_address_registers[0] = Some(register);
 let mut link = BridgeRequest {
     child_bus: Some(1),
     secondary_bus_number: 1,
@@ -82,6 +125,7 @@ let mut link = BridgeRequest {
 let mut bridge = FunctionRequest {
     bus_device_function: BusDeviceFunction::new(0, 1, 0).unwrap(),
     kind: FunctionKind::Bridge(link),
+    base_address_registers: [None; 6],
     ..endpoint
 };
 let bus_numbers = BusNumbers::new(0, 256).unwrap();
@@ -89,9 +133,14 @@ let bus_numbers = BusNumbers::new(0, 256).unwrap();
 let (root, behind) = ([bridge], [endpoint]);
 let buses = [BusRequest { functions: &root }, BusRequest { functions: &behind }];
 let topology = BusTopology::new(&buses, bus_numbers).unwrap();
-let mut writes = [RegisterWrite::EMPTY; 8];
+let mut writes = [RegisterWrite::EMPTY; 22];
 let mut bus_storage = [BusStorage::EMPTY; 2];
-let storage = PlanStorage { writes: &mut writes, buses: &mut bus_storage };
+let mut ranges = [None; 7];
+let storage = PlanStorage {
+    writes: &mut writes,
+    buses: &mut bus_storage,
+    ranges: &mut ranges,
+};
 // The windows of the root bus. This host bridge has no I/O window and no prefetchable one.
 let root_resources = RootResources {
     io: None,
@@ -99,8 +148,10 @@ let root_resources = RootResources {
     prefetchable_memory: None,
 };
 let plan = plan_bus_resources(&topology, root_resources, storage).unwrap();
-// The last write gives the bridge primary 0, secondary 1 and subordinate 1.
-assert_eq!(plan.last().unwrap().value, 0x0001_0100);
+// The register of the endpoint, at its new bus number, gets the top 4 KiB of the window that
+// the bridge forwards, which is the top 1 MiB of the root window.
+let placed = plan.iter().find(|write| write.register.offset() == 0x10).unwrap();
+assert_eq!((placed.function.bus(), placed.value), (1, 0x8fff_f000));
 
 link.child_bus = Some(0);
 bridge.kind = FunctionKind::Bridge(link);
@@ -144,6 +195,8 @@ assert_eq!(second.base_bus_address(), 0x800e_f000);
 - A bridge window that the sizing returns is large enough and aligned for what is behind it, and its
   size stays within both highest addresses. A refusal is right. This holds for any size up to 2^80
   (`a_bridge_window_holds_what_is_behind_it`).
+- The registers a plan writes for a bridge window, open or closed, read back as that window by the
+  rule of the PCI-to-PCI bridge specification (`a_written_window_reads_back_as_its_range`).
 
 ## Building and testing
 
@@ -161,7 +214,7 @@ cargo build --lib --target x86_64-unknown-none
 Install Kani first: `cargo install --locked kani-verifier --version 0.68.0`, then
 `cargo kani setup`. The setup step downloads a model checker, so it needs network access.
 
-`cargo kani` runs the five harnesses in about 160 seconds with a peak of about 0.6 gigabytes of
+`cargo kani` runs the six harnesses in about 110 seconds with a peak of about 0.6 gigabytes of
 memory, as measured on one machine with `/usr/bin/time -v cargo kani`. To run one harness, give its full
 path:
 
@@ -173,7 +226,7 @@ A passing run prints lines that look alarming and mean nothing. These are the `u
 feature` warning, the `Found the following unsupported constructs` warning, the `aborting path on
 assume(false)` lines, checks described as unreachable code, and the future-compatibility warnings
 Kani's toolchain raises. The answer is the last line:
-`Complete - 5 successfully verified harnesses, 0 failures, 5 total.`
+`Complete - 6 successfully verified harnesses, 0 failures, 6 total.`
 
 ### Running one falsification patch
 
@@ -199,8 +252,23 @@ The recorder writes each hunk's `Region:` line and replays the harness.
 - The crate describes only what firmware has numbered. A machine whose firmware leaves the buses
   behind a bridge without numbers needs a numbering pass before discovery, which the crate does
   not do.
-- A plan turns decode off and assigns bus numbers only; it assigns no address and does not turn
-  decode on again.
+- The caller says which optional windows a bridge has. A register read cannot tell a missing
+  window from an open one at zero, so a wrong answer gives a plan that does not work.
+- Bus numbers go depth first, and every bridge takes one, even with nothing described behind it.
+- A plan preserves no address and no bus number that firmware chose.
+- A plan neither reads nor writes the bridge control register. With its Industry Standard
+  Architecture (ISA) Enable bit on, a bridge does not forward the upper 768 bytes of each 1 KiB
+  block of the first 64 KiB of I/O space. With its Video Graphics Array (VGA) Enable bit on, it
+  forwards legacy ranges outside its windows. The caller clears both bits before it applies a plan,
+  or keeps those ranges out of the root windows.
+- A plan reserves no spare bus numbers and no spare addresses. A bridge with a hot-plug slot gets
+  no number for a bridge that arrives later behind it, and no window for a device that does.
+- The crate does not read the Enhanced Allocation capability, which fixes the addresses or the bus
+  numbers of a function.
+- The crate reserves no bus numbers and no addresses for the virtual functions of Single Root I/O
+  Virtualization, and it does not resize registers.
+- A plan places an expansion ROM and leaves it disabled, because a device may share one address
+  decoder between the ROM and a register.
 - The bus numbers write sets the secondary latency timer, which PCI Express does not use, to zero.
 - A plan does not clear the bus master bit, so the caller stops devices from starting transactions
   first.
@@ -218,7 +286,7 @@ The recorder writes each hunk's `Region:` line and replays the harness.
 - The planner can refuse a topology that has a valid assignment. It rounds a window up to its
   largest alignment, and it keeps a whole window below the lowest limit of what is behind it. A
   prefetchable register uses the memory window only where the prefetchable one is absent, not where
-  it is too small.
+  it is too small or full. `NoSpace` does not prove that no arrangement fits.
 
 ## Minimum Rust version
 
