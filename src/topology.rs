@@ -139,7 +139,7 @@ pub enum TopologyError {
         /// The index of the bus.
         ///
         /// Name: ratified 2026-12-25 (UTC).
-        bus: usize,
+        bus_index: usize,
     },
 
     /// A function is in another segment group than the first one.
@@ -251,9 +251,9 @@ impl fmt::Display for TopologyError {
                 f,
                 "bridge {function} names child bus index {child_bus_index}, which another bridge already names"
             ),
-            Self::UnreachableBus { bus } => write!(
+            Self::UnreachableBus { bus_index } => write!(
                 f,
-                "no chain of bridges leads from the root bus to bus index {bus}"
+                "no chain of bridges leads from the root bus to bus index {bus_index}"
             ),
             Self::MixedSegmentGroups { function } => write!(
                 f,
@@ -393,7 +393,7 @@ fn check_one_bridge_per_bus(buses: &[BusDescription<'_>]) -> Result<(), Topology
         }
         if !named {
             return Err(TopologyError::UnreachableBus {
-                bus: child_bus_index,
+                bus_index: child_bus_index,
             });
         }
     }
@@ -414,7 +414,7 @@ fn check_reachable_buses(buses: &[BusDescription<'_>]) -> Result<(), TopologyErr
             }
         }
         if current != 0 {
-            return Err(TopologyError::UnreachableBus { bus: start });
+            return Err(TopologyError::UnreachableBus { bus_index: start });
         }
     }
     Ok(())

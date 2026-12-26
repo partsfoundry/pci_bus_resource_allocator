@@ -153,7 +153,7 @@ fn refuses_two_bridges_that_name_one_bus() {
 
 #[test]
 fn refuses_a_bus_that_the_root_does_not_reach() {
-    let unreachable = Err(TopologyError::UnreachableBus { bus: 1 });
+    let unreachable = Err(TopologyError::UnreachableBus { bus_index: 1 });
     assert_eq!(refusal(&[&[], &[]]), unreachable);
     assert_eq!(
         refusal(&[
@@ -428,7 +428,7 @@ fn displays_every_refusal() {
             "bridge 10:02.1 names child bus index 12, which another bridge already names",
         ),
         (
-            TopologyError::UnreachableBus { bus: 12 },
+            TopologyError::UnreachableBus { bus_index: 12 },
             "no chain of bridges leads from the root bus to bus index 12",
         ),
         (
