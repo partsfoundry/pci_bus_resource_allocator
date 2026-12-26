@@ -8,7 +8,8 @@ use pci_configuration_space::{
 };
 
 use crate::{
-    BridgeRequest, BusNumbers, FunctionKind, FunctionRequest, RegisterWrite, ResourceSpace,
+    BridgeDescription, BusNumberRange, FunctionDescription, FunctionKind, RegisterWrite,
+    ResourceSpace,
 };
 
 /// The primary, secondary and subordinate bus numbers of a bridge.
@@ -23,7 +24,7 @@ pub(super) struct SimulatedFunction {
     function: u8,
     pub(super) command: u16,
     pub(super) numbers: Option<BridgeNumbers>,
-    child_bus: Option<usize>,
+    child_bus_index: Option<usize>,
     base_address_registers: [Option<BaseAddressRegister>; 6],
     slots: [u32; 6],
     expansion_rom: Option<ExpansionRomBaseAddressRegister>,
@@ -33,7 +34,7 @@ pub(super) struct SimulatedFunction {
 
 /// The window registers of a bridge.
 struct BridgeRegisters {
-    request: BridgeRequest,
+    description: BridgeDescription,
     /// The double words at 0x1c, 0x30, 0x20, 0x24, 0x28 and 0x2c.
     values: [u32; 6],
 }
@@ -44,12 +45,12 @@ const WINDOW_OFFSETS: [u32; 6] = [0x1c, 0x30, 0x20, 0x24, 0x28, 0x2c];
 impl BridgeRegisters {
     /// What a write of `value` to the window register number `which` leaves in it.
     fn held(&self, which: usize, value: u32) -> u32 {
-        let request = &self.request;
-        let io_32_bit = request.has_io_window && request.io_is_32_bit;
-        let prefetchable = request.has_prefetchable_memory_window;
-        let prefetchable_64_bit = prefetchable && request.prefetchable_memory_is_64_bit;
+        let description = &self.description;
+        let io_32_bit = description.has_io_window && description.io_is_32_bit;
+        let prefetchable = description.has_prefetchable_memory_window;
+        let prefetchable_64_bit = prefetchable && description.prefetchable_memory_is_64_bit;
         let (writable, read_only) = match which {
-            0 if request.has_io_window => (0xf0f0, if io_32_bit { 0x0101 } else { 0 }),
+            0 if description.has_io_window => (0xf0f0, if io_32_bit { 0x0101 } else { 0 }),
             1 if io_32_bit => (u32::MAX, 0),
             2 => (0xfff0_fff0, 0),
             3 if prefetchable => (
@@ -72,9 +73,9 @@ impl BridgeRegisters {
             (base, limit)
         };
         let present = match space {
-            ResourceSpace::Io => self.request.has_io_window,
+            ResourceSpace::Io => self.description.has_io_window,
             ResourceSpace::Memory => true,
-            ResourceSpace::PrefetchableMemory => self.request.has_prefetchable_memory_window,
+            ResourceSpace::PrefetchableMemory => self.description.has_prefetchable_memory_window,
         };
         if !present {
             return (1, 0);
@@ -107,31 +108,31 @@ fn type_bits(register: &BaseAddressRegister) -> u32 {
 }
 
 impl SimulatedFunction {
-    fn new(request: &FunctionRequest, numbers: Option<BridgeNumbers>) -> Self {
-        let base_address_registers = request.base_address_registers;
+    fn new(description: &FunctionDescription, numbers: Option<BridgeNumbers>) -> Self {
+        let base_address_registers = description.base_address_registers;
         let slots =
             core::array::from_fn(|slot| base_address_registers[slot].as_ref().map_or(0, type_bits));
-        let (child_bus, bridge) = match request.kind {
+        let (child_bus_index, bridge) = match description.kind {
             FunctionKind::Endpoint => (None, None),
             FunctionKind::Bridge(bridge) => {
                 let mut registers = BridgeRegisters {
-                    request: bridge,
+                    description: bridge,
                     values: [0; 6],
                 };
                 // Firmware left every bit it could set, the upper halves among them.
                 registers.values = core::array::from_fn(|which| registers.held(which, u32::MAX));
-                (bridge.child_bus, Some(registers))
+                (bridge.child_bus_index, Some(registers))
             }
         };
         Self {
-            device: request.bus_device_function.device(),
-            function: request.bus_device_function.function(),
-            command: request.command,
+            device: description.bus_device_function.device(),
+            function: description.bus_device_function.function(),
+            command: description.command,
             numbers,
-            child_bus,
+            child_bus_index,
             base_address_registers,
             slots,
-            expansion_rom: request.expansion_rom,
+            expansion_rom: description.expansion_rom,
             expansion_rom_value: 0,
             bridge,
         }
@@ -251,11 +252,11 @@ pub(super) fn with_bus(bus_device_function: BusDeviceFunction, bus: u8) -> BusDe
 /// reverse slice order, with a gap of 2 after each number. Gives every function its address and
 /// every bridge its secondary number, and returns the three numbers of each bridge.
 pub(super) fn number_as_firmware(
-    buses: &mut [Vec<FunctionRequest>],
-    bus_numbers: BusNumbers,
+    buses: &mut [Vec<FunctionDescription>],
+    bus_number_range: BusNumberRange,
 ) -> FirmwareNumbers {
     let mut numbers = buses.iter().map(|bus| vec![None; bus.len()]).collect();
-    let root_bus_number = bus_numbers.root_bus_number();
+    let root_bus_number = bus_number_range.root_bus_number();
     // The gap after the root bus number comes first.
     let mut next = root_bus_number + 3;
     number_bus(buses, 0, root_bus_number, &mut next, &mut numbers);
@@ -263,7 +264,7 @@ pub(super) fn number_as_firmware(
 }
 
 fn number_bus(
-    buses: &mut [Vec<FunctionRequest>],
+    buses: &mut [Vec<FunctionDescription>],
     bus: usize,
     number: u8,
     next: &mut u8,
@@ -279,8 +280,8 @@ fn number_bus(
         *next += 3;
         bridge.secondary_bus_number = secondary;
         function.kind = FunctionKind::Bridge(bridge);
-        if let Some(child_bus) = bridge.child_bus {
-            number_bus(buses, child_bus, secondary, next, numbers);
+        if let Some(child_bus_index) = bridge.child_bus_index {
+            number_bus(buses, child_bus_index, secondary, next, numbers);
         }
         numbers[bus][index] = Some([number, secondary, *next - 1]);
     }
@@ -288,9 +289,9 @@ fn number_bus(
 
 impl SimulatedBuses {
     pub(super) fn new(
-        buses: &[Vec<FunctionRequest>],
+        buses: &[Vec<FunctionDescription>],
         numbers: &FirmwareNumbers,
-        bus_numbers: BusNumbers,
+        bus_number_range: BusNumberRange,
     ) -> Self {
         let functions = buses
             .iter()
@@ -298,13 +299,13 @@ impl SimulatedBuses {
             .map(|(bus, numbers)| {
                 bus.iter()
                     .zip(numbers)
-                    .map(|(request, &numbers)| SimulatedFunction::new(request, numbers))
+                    .map(|(description, &numbers)| SimulatedFunction::new(description, numbers))
                     .collect()
             })
             .collect();
         Self {
             functions,
-            root_bus_number: bus_numbers.root_bus_number(),
+            root_bus_number: bus_number_range.root_bus_number(),
             segment_group: SegmentGroup::new(0),
         }
     }
@@ -332,7 +333,9 @@ impl SimulatedBuses {
                 );
             };
             number = bridge.numbers.unwrap()[1];
-            bus = bridge.child_bus.expect("the write is lost behind a bridge");
+            bus = bridge
+                .child_bus_index
+                .expect("the write is lost behind a bridge");
         }
         panic!("the bridges forward bus number {target:02x} without end");
     }
@@ -385,9 +388,9 @@ impl SimulatedBuses {
                 claimants.push((bus, index));
             }
             if function.forwards(io, bus_address)
-                && let Some(child_bus) = function.child_bus
+                && let Some(child_bus_index) = function.child_bus_index
             {
-                self.claim(child_bus, io, bus_address, claimants);
+                self.claim(child_bus_index, io, bus_address, claimants);
             }
         }
     }

@@ -10,7 +10,7 @@ diff --git a/src/topology.rs b/src/topology.rs
 --- a/src/topology.rs
 +++ b/src/topology.rs
 @@ -345,7 +345,7 @@
- pub(crate) fn check_links(buses: &[BusRequest<'_>]) -> Result<(), TopologyError> {
+ pub(crate) fn check_links(buses: &[BusDescription<'_>]) -> Result<(), TopologyError> {
      check_child_bus_indexes(buses)?;
      check_one_bridge_per_bus(buses)?;
 -    check_reachable_buses(buses)

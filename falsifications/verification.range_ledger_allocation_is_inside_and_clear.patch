@@ -10,11 +10,11 @@ diff --git a/src/ledger.rs b/src/ledger.rs
 --- a/src/ledger.rs
 +++ b/src/ledger.rs
 @@ -154,7 +154,7 @@
-                 return Err(RangeLedgerError::NoSpace);
+                 return Err(RangeLedgerError::NoRoom);
              }
              let highest_base_bus_address = limit_bus_address - (size_bytes - 1);
 -            let base_bus_address = highest_base_bus_address & !(alignment_bytes - 1);
 +            let base_bus_address = highest_base_bus_address;
              if base_bus_address < pool_base_bus_address {
-                 return Err(RangeLedgerError::NoSpace);
+                 return Err(RangeLedgerError::NoRoom);
              }

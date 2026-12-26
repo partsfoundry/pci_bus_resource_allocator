@@ -12,15 +12,16 @@ use super::topology::{
     LINK_CHOICES, bridge, endpoint, function_at, is_tree_of_four, link_choice, numbers,
 };
 use crate::{
-    BridgeRequest, BusRequest, BusStorage, BusTopology, FunctionKind, FunctionRequest, PlanError,
-    PlanStorage, RegisterWrite, ResourceSpace, ResourceWindow, RootResources, plan_bus_resources,
+    BridgeDescription, BusDescription, BusStorage, BusTopology, FunctionDescription, FunctionKind,
+    PlanError, PlanStorage, RegisterWrite, ResourceSpace, ResourceWindow, RootBusWindows,
+    plan_bus_resources,
 };
 
 const KIBIBYTE: u64 = 1 << 10;
 const MEBIBYTE: u64 = 1 << 20;
 
 /// One bus for each entry: bus number `i` is the bus at index `i`.
-type Buses = Vec<Vec<FunctionRequest>>;
+type Buses = Vec<Vec<FunctionDescription>>;
 
 /// The first and the last address.
 type Ends = (u64, u64);
@@ -30,9 +31,9 @@ fn window(base: u64, limit: u64) -> Option<ResourceWindow> {
 }
 
 /// Root windows with these ends.
-fn root(io: Option<Ends>, memory: Option<Ends>, prefetchable: Option<Ends>) -> RootResources {
+fn root(io: Option<Ends>, memory: Option<Ends>, prefetchable: Option<Ends>) -> RootBusWindows {
     let made = |ends: Option<Ends>| ends.and_then(|(base, limit)| window(base, limit));
-    RootResources {
+    RootBusWindows {
         io: made(io),
         memory: made(memory),
         prefetchable_memory: made(prefetchable),
@@ -40,12 +41,12 @@ fn root(io: Option<Ends>, memory: Option<Ends>, prefetchable: Option<Ends>) -> R
 }
 
 /// A memory root window alone.
-fn memory_root(base: u64, limit: u64) -> RootResources {
+fn memory_root(base: u64, limit: u64) -> RootBusWindows {
     root(None, Some((base, limit)), None)
 }
 
 /// Root windows with room for every tree of these tests.
-fn roomy() -> RootResources {
+fn roomy() -> RootBusWindows {
     root(
         Some((0x1000, 0xffff)),
         Some((0x8000_0000, 0xbfff_ffff)),
@@ -56,32 +57,32 @@ fn roomy() -> RootResources {
 /// The plan with storage of these lengths.
 fn planned_with(
     functions: &Buses,
-    root_resources: RootResources,
+    root_bus_windows: RootBusWindows,
     range_entries: usize,
     write_entries: usize,
 ) -> Result<Vec<RegisterWrite>, PlanError> {
     let buses: Vec<_> = functions
         .iter()
-        .map(|functions| BusRequest { functions })
+        .map(|functions| BusDescription { functions })
         .collect();
     let topology = BusTopology::new(&buses, numbers(0, 256)).unwrap();
     let mut bus_storage = vec![BusStorage::EMPTY; functions.len()];
-    let mut writes = vec![RegisterWrite::EMPTY; write_entries];
+    let mut writes = vec![RegisterWrite::PLACEHOLDER; write_entries];
     let mut ranges = vec![None; range_entries];
     let storage = PlanStorage {
         writes: &mut writes,
         buses: &mut bus_storage,
         ranges: &mut ranges,
     };
-    plan_bus_resources(&topology, root_resources, storage).map(<[RegisterWrite]>::to_vec)
+    plan_bus_resources(&topology, root_bus_windows, storage).map(<[RegisterWrite]>::to_vec)
 }
 
 /// The plan with ample storage.
 fn planned(
     functions: &Buses,
-    root_resources: RootResources,
+    root_bus_windows: RootBusWindows,
 ) -> Result<Vec<RegisterWrite>, PlanError> {
-    planned_with(functions, root_resources, 64, 1024)
+    planned_with(functions, root_bus_windows, 64, 1024)
 }
 
 fn write(function: BusDeviceFunction, offset: u32, value: u32) -> RegisterWrite {
@@ -97,7 +98,7 @@ fn command_write(function: BusDeviceFunction, value: u16) -> RegisterWrite {
 }
 
 /// An endpoint at `bus`:`device` with registers of these type bits and sizes.
-fn holder(bus: u8, device: u8, registers: &[(u32, u64)]) -> FunctionRequest {
+fn holder(bus: u8, device: u8, registers: &[(u32, u64)]) -> FunctionDescription {
     let registers: Vec<_> = registers
         .iter()
         .map(|&(type_bits, size_bytes)| sized_register(type_bits, size_bytes))
@@ -105,29 +106,34 @@ fn holder(bus: u8, device: u8, registers: &[(u32, u64)]) -> FunctionRequest {
     holding(endpoint(bus, device), &registers)
 }
 
-fn with_expansion_rom(mut function: FunctionRequest, size_bytes: u64) -> FunctionRequest {
+fn with_expansion_rom(mut function: FunctionDescription, size_bytes: u64) -> FunctionDescription {
     function.expansion_rom = Some(sized_expansion_rom(size_bytes));
     function
 }
 
-fn with_command(mut function: FunctionRequest, command: u16) -> FunctionRequest {
+fn with_command(mut function: FunctionDescription, command: u16) -> FunctionDescription {
     function.command = command;
     function
 }
 
-/// The bridge at `bus`:`device` to the bus at index and number `child_bus`, then changed.
+/// The bridge at `bus`:`device` to the bus at index and number `child_bus_index`, then changed.
 fn link(
     bus: u8,
     device: u8,
-    child_bus: u8,
-    change: impl FnOnce(&mut BridgeRequest),
-) -> FunctionRequest {
-    let mut function = bridge(bus, device, Some(usize::from(child_bus)), child_bus);
-    let FunctionKind::Bridge(mut request) = function.kind else {
+    child_bus_index: u8,
+    change: impl FnOnce(&mut BridgeDescription),
+) -> FunctionDescription {
+    let mut function = bridge(
+        bus,
+        device,
+        Some(usize::from(child_bus_index)),
+        child_bus_index,
+    );
+    let FunctionKind::Bridge(mut description) = function.kind else {
         panic!("not a bridge");
     };
-    change(&mut request);
-    function.kind = FunctionKind::Bridge(request);
+    change(&mut description);
+    function.kind = FunctionKind::Bridge(description);
     function
 }
 
@@ -170,9 +176,9 @@ fn writes_both_halves_of_a_64_bit_register_low_first() {
         &[(PREFETCHABLE_64_BIT_TYPE_BITS, MEBIBYTE)],
     )]];
     let function = function_at(0, 1, 0);
-    let root_resources = root(None, None, Some((0x1_0000_0000, 0x1_0fff_ffff)));
+    let root_bus_windows = root(None, None, Some((0x1_0000_0000, 0x1_0fff_ffff)));
     assert_eq!(
-        planned(&buses, root_resources),
+        planned(&buses, root_bus_windows),
         Ok(vec![
             write(function, 0x10, 0x0ff0_0000),
             write(function, 0x14, 1),
@@ -196,11 +202,11 @@ fn writes_an_io_register() {
 
 #[test]
 fn writes_the_expansion_rom_of_an_endpoint_and_of_a_bridge_disabled() {
-    let root_resources = memory_root(0x8000_0000, 0x8fff_ffff);
+    let root_bus_windows = memory_root(0x8000_0000, 0x8fff_ffff);
     let function = function_at(0, 1, 0);
     let one = vec![vec![with_expansion_rom(endpoint(0, 1), 64 * KIBIBYTE)]];
     assert_eq!(
-        planned(&one, root_resources),
+        planned(&one, root_bus_windows),
         Ok(vec![
             write(function, 0x30, 0x8fff_0000),
             command_write(function, COMMAND_MEMORY_SPACE_ENABLE),
@@ -208,7 +214,7 @@ fn writes_the_expansion_rom_of_an_endpoint_and_of_a_bridge_disabled() {
     );
 
     let bridge = with_expansion_rom(bridge(0, 1, None, 0), 64 * KIBIBYTE);
-    let writes = planned(&vec![vec![bridge]], root_resources).unwrap();
+    let writes = planned(&vec![vec![bridge]], root_bus_windows).unwrap();
     assert_eq!(values(&writes, function, 0x38), [0x8fff_0000]);
     assert!(
         values(&writes, function, 0x30)
@@ -228,7 +234,7 @@ fn writes_the_six_window_registers_of_a_bridge_in_order() {
         vec![link(0, 1, 1, |link| link.io_is_32_bit = true)],
         vec![holder(1, 0, &registers)],
     ];
-    let root_resources = root(
+    let root_bus_windows = root(
         Some((0x1_0000, 0x1_ffff)),
         Some((0x8000_0000, 0x8fff_ffff)),
         Some((0x1_0000_0000, 0x1_0fff_ffff)),
@@ -237,7 +243,7 @@ fn writes_the_six_window_registers_of_a_bridge_in_order() {
     let inner = function_at(1, 0, 0);
     let decode = COMMAND_IO_SPACE_ENABLE | COMMAND_MEMORY_SPACE_ENABLE;
     assert_eq!(
-        planned(&buses, root_resources),
+        planned(&buses, root_bus_windows),
         Ok(vec![
             write(outer, 0x18, 0),
             write(outer, 0x18, 0x0001_0100),
@@ -341,20 +347,20 @@ fn places_by_alignment_then_slice_then_slot_then_rom_then_window() {
 
 #[test]
 fn places_a_32_bit_register_below_4_gibibytes() {
-    let root_resources = memory_root(0xf000_0000, 0x1_0fff_ffff);
+    let root_bus_windows = memory_root(0xf000_0000, 0x1_0fff_ffff);
     let function = function_at(0, 1, 0);
     let size = 16 * MEBIBYTE;
     let narrow = vec![vec![holder(0, 1, &[(MEMORY_32_BIT_TYPE_BITS, size)])]];
-    let writes = planned(&narrow, root_resources).unwrap();
+    let writes = planned(&narrow, root_bus_windows).unwrap();
     assert_eq!(values(&writes, function, 0x10), [0xff00_0000]);
     let wide = vec![vec![holder(0, 1, &[(MEMORY_64_BIT_TYPE_BITS, size)])]];
-    let writes = planned(&wide, root_resources).unwrap();
+    let writes = planned(&wide, root_bus_windows).unwrap();
     assert_eq!(values(&writes, function, 0x10), [0x0f00_0000]);
     assert_eq!(values(&writes, function, 0x14), [1]);
 
     assert_eq!(
         planned(&narrow, memory_root(0x1_0000_0000, 0x1_0fff_ffff)),
-        Err(PlanError::NoSpace {
+        Err(PlanError::NoRoom {
             function,
             space: ResourceSpace::Memory
         })
@@ -364,8 +370,8 @@ fn places_a_32_bit_register_below_4_gibibytes() {
 #[test]
 fn keeps_a_window_below_the_lowest_limit_behind_it() {
     let buses = behind(&[(PREFETCHABLE_32_BIT_TYPE_BITS, 256 * MEBIBYTE)]);
-    let root_resources = root(None, None, Some((0xc000_0000, 0x1_3fff_ffff)));
-    let writes = planned(&buses, root_resources).unwrap();
+    let root_bus_windows = root(None, None, Some((0xc000_0000, 0x1_3fff_ffff)));
+    let writes = planned(&buses, root_bus_windows).unwrap();
     let (outer, inner) = (function_at(0, 1, 0), function_at(1, 0, 0));
     assert_eq!(values(&writes, outer, 0x24), [0xfff0_f000]);
     assert_eq!(values(&writes, outer, 0x28), [0]);
@@ -402,7 +408,7 @@ fn gives_an_io_and_a_memory_register_one_value() {
 }
 
 fn no_space(device: u8) -> Result<Vec<RegisterWrite>, PlanError> {
-    Err(PlanError::NoSpace {
+    Err(PlanError::NoRoom {
         function: function_at(0, device, 0),
         space: ResourceSpace::Memory,
     })
@@ -449,7 +455,7 @@ fn reports_the_range_length_that_suffices() {
     let memory = (MEMORY_32_BIT_TYPE_BITS, 16);
     for registers in [[io, io, io, memory], [io, memory, memory, memory]] {
         let buses = vec![vec![holder(0, 1, &registers)]];
-        let refused = Err(PlanError::TooFewRanges { needed: 3 });
+        let refused = Err(PlanError::TooManyRanges { needed: 3 });
         assert_eq!(planned_with(&buses, roomy(), 2, 16), refused);
         assert_eq!(planned_with(&buses, roomy(), 0, 16), refused);
         assert!(planned_with(&buses, roomy(), 3, 16).is_ok());
@@ -463,12 +469,12 @@ fn checks_the_refusals_of_short_storage_and_no_room_in_order() {
     let small = memory_root(0x8000_0000, 0x8000_0fff);
     assert_eq!(
         planned_with(&buses, small, 1, 0),
-        Err(PlanError::TooFewRanges { needed: 2 })
+        Err(PlanError::TooManyRanges { needed: 2 })
     );
     assert_eq!(planned_with(&buses, small, 2, 0), no_space(1));
     assert_eq!(
         planned_with(&buses, roomy(), 2, 0),
-        Err(PlanError::TooFewWrites { needed: 3 })
+        Err(PlanError::TooManyWrites { needed: 3 })
     );
 }
 
@@ -486,7 +492,7 @@ fn reaches_the_documented_bounds_with_a_full_endpoint_and_a_full_bridge() {
     );
     assert_eq!(
         planned_with(&endpoint_only, roomy(), 6, 9),
-        Err(PlanError::TooFewRanges { needed: 7 })
+        Err(PlanError::TooManyRanges { needed: 7 })
     );
 
     let two = [(MEMORY_32_BIT_TYPE_BITS, 16); 2];
@@ -514,7 +520,7 @@ fn reaches_the_documented_bounds_with_a_full_endpoint_and_a_full_bridge() {
     );
     assert_eq!(
         planned_with(&buses, roomy(), 4, 64),
-        Err(PlanError::TooFewRanges { needed: 5 })
+        Err(PlanError::TooManyRanges { needed: 5 })
     );
 }
 
@@ -553,19 +559,19 @@ fn leaves_each_command_with_the_bits_it_needs_and_no_other_change() {
 #[test]
 fn displays_the_refusals_of_the_allocation() {
     assert_eq!(
-        PlanError::TooFewRanges { needed: 7 }.to_string(),
+        PlanError::TooManyRanges { needed: 7 }.to_string(),
         "the plan needs 7 range entries, more than the range storage holds"
     );
     let function = function_at(16, 2, 1);
     let space = ResourceSpace::PrefetchableMemory;
     assert_eq!(
-        PlanError::NoSpace { function, space }.to_string(),
+        PlanError::NoRoom { function, space }.to_string(),
         "the prefetchable memory window of the bus of function 10:02.1 has no room for it"
     );
 }
 
 /// The endpoint that the exhaustive test puts on bus `bus`.
-fn mixed_endpoint(bus: u8) -> FunctionRequest {
+fn mixed_endpoint(bus: u8) -> FunctionDescription {
     let (registers, rom): (&[(u32, u64)], Option<u64>) = match bus {
         0 => (
             &[
@@ -609,9 +615,9 @@ fn placed_on(machine: &SimulatedBuses, functions: &Buses, bus: usize) -> Vec<Pla
     const EITHER: &[ResourceSpace] = &[ResourceSpace::Memory, ResourceSpace::PrefetchableMemory];
     const PREFETCHABLE: &[ResourceSpace] = &[ResourceSpace::PrefetchableMemory];
     let mut placed = Vec::new();
-    for (index, request) in functions[bus].iter().enumerate() {
+    for (index, description) in functions[bus].iter().enumerate() {
         let function = &machine.functions[bus][index];
-        for (slot, register) in request.base_address_registers.iter().enumerate() {
+        for (slot, register) in description.base_address_registers.iter().enumerate() {
             let Some(register) = register else { continue };
             let base = function.register_bus_address(slot);
             let io = register.space() == pci_configuration_space::BaseAddressRegisterSpace::Io;
@@ -623,7 +629,7 @@ fn placed_on(machine: &SimulatedBuses, functions: &Buses, bus: usize) -> Vec<Pla
             let ends = (base, base + (register.size_bytes() - 1));
             placed.push(Placed { io, ends, spaces });
         }
-        if let Some(rom) = request.expansion_rom {
+        if let Some(rom) = description.expansion_rom {
             let base = function.expansion_rom_bus_address();
             let ends = (base, base + (rom.size_bytes() - 1));
             placed.push(Placed {
@@ -632,7 +638,7 @@ fn placed_on(machine: &SimulatedBuses, functions: &Buses, bus: usize) -> Vec<Pla
                 spaces: MEMORY,
             });
         }
-        if let FunctionKind::Bridge(_) = request.kind {
+        if let FunctionKind::Bridge(_) = description.kind {
             for (space, spaces) in [
                 (ResourceSpace::Io, IO),
                 (ResourceSpace::Memory, MEMORY),
@@ -666,10 +672,10 @@ fn window_of_bus(
         let window = window.unwrap();
         return (window.base_bus_address(), window.limit_bus_address());
     }
-    for (holder, requests) in functions.iter().enumerate() {
-        for (index, request) in requests.iter().enumerate() {
-            if let FunctionKind::Bridge(link) = request.kind
-                && link.child_bus == Some(bus)
+    for (holder, descriptions) in functions.iter().enumerate() {
+        for (index, description) in descriptions.iter().enumerate() {
+            if let FunctionKind::Bridge(link) = description.kind
+                && link.child_bus_index == Some(bus)
             {
                 return machine.functions[holder][index].window(space);
             }
@@ -679,7 +685,7 @@ fn window_of_bus(
 }
 
 /// The decode bits that the registers of `function` and of everything behind it need.
-fn needs(functions: &Buses, function: &FunctionRequest) -> u16 {
+fn needs(functions: &Buses, function: &FunctionDescription) -> u16 {
     let mut bits = 0;
     for register in function.base_address_registers.iter().flatten() {
         bits |= if register.space() == pci_configuration_space::BaseAddressRegisterSpace::Io {
@@ -692,9 +698,9 @@ fn needs(functions: &Buses, function: &FunctionRequest) -> u16 {
         bits |= COMMAND_MEMORY_SPACE_ENABLE;
     }
     if let FunctionKind::Bridge(link) = function.kind
-        && let Some(child_bus) = link.child_bus
+        && let Some(child_bus_index) = link.child_bus_index
     {
-        for behind in &functions[child_bus] {
+        for behind in &functions[child_bus_index] {
             bits |= needs(functions, behind);
         }
     }
@@ -703,10 +709,10 @@ fn needs(functions: &Buses, function: &FunctionRequest) -> u16 {
 
 /// Checks the addresses and the commands of a machine that took the whole plan.
 fn check_machine(machine: &SimulatedBuses, functions: &Buses) {
-    for (bus, requests) in functions.iter().enumerate() {
-        for (index, request) in requests.iter().enumerate() {
+    for (bus, descriptions) in functions.iter().enumerate() {
+        for (index, description) in descriptions.iter().enumerate() {
             let function = &machine.functions[bus][index];
-            for (slot, register) in request.base_address_registers.iter().enumerate() {
+            for (slot, register) in description.base_address_registers.iter().enumerate() {
                 let Some(register) = register else { continue };
                 let io = register.space() == pci_configuration_space::BaseAddressRegisterSpace::Io;
                 let base = function.register_bus_address(slot);
@@ -715,15 +721,16 @@ fn check_machine(machine: &SimulatedBuses, functions: &Buses) {
                     assert_eq!(machine.claimants(io, bus_address), [(bus, index)]);
                 }
             }
-            if let Some(rom) = request.expansion_rom {
+            if let Some(rom) = description.expansion_rom {
                 let base = function.expansion_rom_bus_address();
                 assert_eq!(base % rom.size_bytes(), 0);
                 for bus_address in [base, base + (rom.size_bytes() - 1)] {
                     assert_eq!(machine.claimants(false, bus_address), []);
                 }
             }
-            let kept = request.command & !(COMMAND_IO_SPACE_ENABLE | COMMAND_MEMORY_SPACE_ENABLE);
-            assert_eq!(function.command, kept | needs(functions, request));
+            let kept =
+                description.command & !(COMMAND_IO_SPACE_ENABLE | COMMAND_MEMORY_SPACE_ENABLE);
+            assert_eq!(function.command, kept | needs(functions, description));
         }
         let placed = placed_on(machine, functions, bus);
         for (number, range) in placed.iter().enumerate() {
@@ -736,8 +743,8 @@ fn check_machine(machine: &SimulatedBuses, functions: &Buses) {
                 assert!(range.io != other.io || limit < other.ends.0 || other.ends.1 < base);
             }
         }
-        for (index, request) in requests.iter().enumerate() {
-            let FunctionKind::Bridge(_) = request.kind else {
+        for (index, description) in descriptions.iter().enumerate() {
+            let FunctionKind::Bridge(_) = description.kind else {
                 continue;
             };
             for (space, granularity) in [
@@ -766,8 +773,8 @@ fn places_every_small_tree_so_that_each_register_has_one_owner() {
         }
         trees += 1;
         let mut functions: Buses = functions.into_iter().collect();
-        for (bus, requests) in (0..).zip(&mut functions) {
-            requests.push(mixed_endpoint(bus));
+        for (bus, descriptions) in (0..).zip(&mut functions) {
+            descriptions.push(mixed_endpoint(bus));
         }
         // One bridge has a register and a ROM of its own.
         let first = &mut functions[0][0];
@@ -781,9 +788,9 @@ fn places_every_small_tree_so_that_each_register_has_one_owner() {
         for (function, &command) in functions.iter_mut().flatten().zip(COMMANDS.iter().cycle()) {
             function.command = command;
         }
-        let bus_numbers = numbers(0, 256);
-        let firmware = number_as_firmware(&mut functions, bus_numbers);
-        let mut machine = SimulatedBuses::new(&functions, &firmware, bus_numbers);
+        let bus_number_range = numbers(0, 256);
+        let firmware = number_as_firmware(&mut functions, bus_number_range);
+        let mut machine = SimulatedBuses::new(&functions, &firmware, bus_number_range);
         let writes = planned(&functions, roomy()).unwrap();
 
         let is_command = |write: &RegisterWrite| write.register.offset() == 0x04;

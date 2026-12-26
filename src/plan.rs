@@ -13,7 +13,7 @@ use pci_configuration_space::{
 };
 
 use crate::allocation::{function_requests, needed_ranges, plan_allocation};
-use crate::request::{BusRequest, FunctionKind, RootResources};
+use crate::request::{BusDescription, FunctionKind, RootBusWindows};
 use crate::sizing::{PerSpace, Requirement, plan_availability, plan_window_sizes};
 use crate::topology::BusTopology;
 use crate::walk::{
@@ -56,7 +56,7 @@ impl RegisterWrite {
     /// 00:00.0. That register is read-only, so applying an unused entry by mistake changes nothing.
     ///
     /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names the entry of a slice nothing was written to; considered Placeholder, which is longer for the same thing.
-    pub const EMPTY: Self = Self {
+    pub const PLACEHOLDER: Self = Self {
         function: match BusDeviceFunction::new(0, 0, 0) {
             Ok(function) => function,
             Err(_) => panic!("00:00.0 is not an address"),
@@ -140,7 +140,7 @@ pub enum PlanError {
     /// [`PlanStorage::buses`] is shorter than the topology.
     ///
     /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names the field of PlanStorage that is too short.
-    TooFewBuses {
+    TooManyBuses {
         /// The length that suffices.
         ///
         /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names the length that suffices.
@@ -150,7 +150,7 @@ pub enum PlanError {
     /// [`PlanStorage::writes`] is shorter than the plan.
     ///
     /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names the field of PlanStorage that is too short.
-    TooFewWrites {
+    TooManyWrites {
         /// The length that suffices.
         ///
         /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names the length that suffices.
@@ -176,7 +176,7 @@ pub enum PlanError {
     /// behind it, can take.
     ///
     /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Names the refusal of a window that the registers of a bridge cannot describe; considered WindowTooLarge, which hides that the limit is the width of the registers.
-    WindowTooWide {
+    WindowTooLarge {
         /// The bridge, at the address the caller gave.
         ///
         /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Names the function at fault and the space it needed.
@@ -190,7 +190,7 @@ pub enum PlanError {
     /// [`PlanStorage::ranges`] is shorter than the requests of the fullest bus.
     ///
     /// Name: provisional, minted 2026-12-25 (UTC) by lane/3-addresses. Names the field of PlanStorage that is too short.
-    TooFewRanges {
+    TooManyRanges {
         /// The length that suffices.
         ///
         /// Name: provisional, minted 2026-12-25 (UTC) by lane/3-addresses. Names the length that suffices.
@@ -200,7 +200,7 @@ pub enum PlanError {
     /// A window of the root bus has no room for a register or a bridge window.
     ///
     /// Name: provisional, minted 2026-12-25 (UTC) by lane/3-addresses. Names the refusal of a request that its window has no room for; follows RangeLedgerError.
-    NoSpace {
+    NoRoom {
         /// The function, at the address the caller gave. It is an endpoint or bridge on the root
         /// bus. A bridge is named for its window as well as for its own registers. The planner
         /// places requests from the largest alignment down and does not search for another
@@ -218,11 +218,11 @@ pub enum PlanError {
 impl fmt::Display for PlanError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            Self::TooFewBuses { needed } => write!(
+            Self::TooManyBuses { needed } => write!(
                 f,
                 "the topology has {needed} buses, more than the bus storage holds"
             ),
-            Self::TooFewWrites { needed } => write!(
+            Self::TooManyWrites { needed } => write!(
                 f,
                 "the plan has {needed} writes, more than the write storage holds"
             ),
@@ -230,15 +230,15 @@ impl fmt::Display for PlanError {
                 f,
                 "function {function} needs {space} space, and no window of its bus provides it"
             ),
-            Self::WindowTooWide { function, space } => write!(
+            Self::WindowTooLarge { function, space } => write!(
                 f,
                 "the window of bridge {function} in {space} space cannot hold what is behind it"
             ),
-            Self::TooFewRanges { needed } => write!(
+            Self::TooManyRanges { needed } => write!(
                 f,
                 "the plan needs {needed} range entries, more than the range storage holds"
             ),
-            Self::NoSpace { function, space } => write!(
+            Self::NoRoom { function, space } => write!(
                 f,
                 "the {space} window of the bus of function {function} has no room for it"
             ),
@@ -260,7 +260,7 @@ impl core::error::Error for PlanError {}
 /// Applying it makes a device unreachable at the addresses it had, and the caller must stop every
 /// driver and every bus master first. The functions answer on new bus numbers afterward.
 ///
-/// `root_resources` are the windows the root bus may use.
+/// `root_bus_windows` are the windows the root bus may use.
 ///
 /// After the last write every function decodes the spaces it has registers in, at its new
 /// addresses. The bus master bit is as the caller gave it, and a bridge needs that bit on for the
@@ -272,23 +272,23 @@ impl core::error::Error for PlanError {}
 ///
 /// The refusals are checked in this order.
 ///
-/// - [`PlanError::TooFewBuses`]: [`PlanStorage::buses`] is shorter than the topology.
+/// - [`PlanError::TooManyBuses`]: [`PlanStorage::buses`] is shorter than the topology.
 /// - [`PlanError::WindowUnavailable`]: a register has no window to go in. It names the first one
 ///   from the root down, the registers of a function in slot order and then its expansion
 ///   read-only memory (ROM) register.
-/// - [`PlanError::WindowTooWide`]: a bridge window, sized from the leaves up, cannot be described.
+/// - [`PlanError::WindowTooLarge`]: a bridge window, sized from the leaves up, cannot be described.
 ///   It names a bridge that has no such bridge behind it.
-/// - [`PlanError::TooFewRanges`]: [`PlanStorage::ranges`] is shorter than the requests of the
+/// - [`PlanError::TooManyRanges`]: [`PlanStorage::ranges`] is shorter than the requests of the
 ///   fullest bus in one address space.
-/// - [`PlanError::NoSpace`]: a window of the root bus has no room for a register or a bridge
+/// - [`PlanError::NoRoom`]: a window of the root bus has no room for a register or a bridge
 ///   window.
-/// - [`PlanError::TooFewWrites`]: [`PlanStorage::writes`] is shorter than the plan. It carries the
+/// - [`PlanError::TooManyWrites`]: [`PlanStorage::writes`] is shorter than the plan. It carries the
 ///   length of the whole plan, so an empty slice works as a question.
 ///
 /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names what the function plans, in the words of the crate name.
 pub fn plan_bus_resources<'a>(
     topology: &BusTopology<'_>,
-    root_resources: RootResources,
+    root_bus_windows: RootBusWindows,
     storage: PlanStorage<'a>,
 ) -> Result<&'a [RegisterWrite], PlanError> {
     let buses = topology.buses();
@@ -298,22 +298,22 @@ pub fn plan_bus_resources<'a>(
         ranges,
     } = storage;
     let Some(bus_storage) = bus_storage.get_mut(..buses.len()) else {
-        return Err(PlanError::TooFewBuses {
+        return Err(PlanError::TooManyBuses {
             needed: buses.len(),
         });
     };
     bus_storage.fill(BusStorage::EMPTY);
     record_holders(buses, bus_storage);
-    plan_availability(buses, bus_storage, root_resources)?;
+    plan_availability(buses, bus_storage, root_bus_windows)?;
     plan_window_sizes(buses, bus_storage)?;
     let needed = needed_ranges(buses, bus_storage);
     if ranges.len() < needed {
-        return Err(PlanError::TooFewRanges { needed });
+        return Err(PlanError::TooManyRanges { needed });
     }
     bus_storage[0].windows = PerSpace {
-        io: root_resources.io,
-        memory: root_resources.memory,
-        prefetchable_memory: root_resources.prefetchable_memory,
+        io: root_bus_windows.io,
+        memory: root_bus_windows.memory,
+        prefetchable_memory: root_bus_windows.prefetchable_memory,
     };
 
     let mut list = WriteList { writes, count: 0 };
@@ -354,18 +354,18 @@ impl<'a> WriteList<'a> {
         let writes: &'a [RegisterWrite] = self.writes;
         writes
             .get(..self.count)
-            .ok_or(PlanError::TooFewWrites { needed: self.count })
+            .ok_or(PlanError::TooManyWrites { needed: self.count })
     }
 }
 
 /// The number of functions in the topology, which bounds the positions a phase visits.
-pub(crate) fn function_count(buses: &[BusRequest<'_>]) -> usize {
+pub(crate) fn function_count(buses: &[BusDescription<'_>]) -> usize {
     buses.iter().map(|bus| bus.functions.len()).sum()
 }
 
 /// Turns memory and input and output (I/O) decode off in each function that has one on, in
 /// pre-order, at the address the caller gave.
-fn plan_decode_off(buses: &[BusRequest<'_>], storage: &[BusStorage], list: &mut WriteList<'_>) {
+fn plan_decode_off(buses: &[BusDescription<'_>], storage: &[BusStorage], list: &mut WriteList<'_>) {
     let mut cursor = first_position(buses);
     // One step for each function, which is every position of a checked topology.
     for _ in 0..function_count(buses) {
@@ -390,7 +390,7 @@ fn plan_decode_off(buses: &[BusRequest<'_>], storage: &[BusStorage], list: &mut 
 /// counts the bridges behind each bus. The deepest bridge goes first, so each write still reaches
 /// its bridge through the numbers firmware assigned.
 fn plan_cleared_bus_numbers(
-    buses: &[BusRequest<'_>],
+    buses: &[BusDescription<'_>],
     storage: &mut [BusStorage],
     list: &mut WriteList<'_>,
 ) {
@@ -405,8 +405,8 @@ fn plan_cleared_bus_numbers(
             list.push(function.bus_device_function, BUS_NUMBERS_REGISTER, 0);
             // Reverse pre-order has visited all of the child bus, so its count is complete.
             let behind = bridge
-                .child_bus
-                .map_or(0, |child_bus| storage[child_bus].bridges_behind);
+                .child_bus_index
+                .map_or(0, |child_bus_index| storage[child_bus_index].bridges_behind);
             storage[position.bus].bridges_behind += 1 + behind;
         }
         cursor = previous_position(buses, storage, position);
@@ -421,7 +421,7 @@ fn plan_assigned_bus_numbers(
     list: &mut WriteList<'_>,
 ) {
     let buses = topology.buses();
-    let root_bus_number = topology.bus_numbers().root_bus_number();
+    let root_bus_number = topology.bus_number_range().root_bus_number();
     storage[0].bus_number = root_bus_number;
     // A `u16`, because the counter can reach a ceiling of 256 after the last bridge.
     let mut next_bus_number = u16::from(root_bus_number) + 1;
@@ -438,12 +438,12 @@ fn plan_assigned_bus_numbers(
             // the ceiling, so `secondary` and `subordinate` are below the ceiling, at most 255.
             let secondary = next_bus_number as u8;
             let behind = bridge
-                .child_bus
-                .map_or(0, |child_bus| storage[child_bus].bridges_behind);
+                .child_bus_index
+                .map_or(0, |child_bus_index| storage[child_bus_index].bridges_behind);
             let subordinate = (next_bus_number + behind) as u8;
             next_bus_number += 1;
-            if let Some(child_bus) = bridge.child_bus {
-                storage[child_bus].bus_number = secondary;
+            if let Some(child_bus_index) = bridge.child_bus_index {
+                storage[child_bus_index].bus_number = secondary;
             }
             list.push(
                 at_bus(function.bus_device_function, primary),
@@ -458,7 +458,7 @@ fn plan_assigned_bus_numbers(
 /// Turns decode on in reverse pre-order, so a bridge opens after everything behind it, at the
 /// assigned bus number. A function gets the decode bits its requests need and no others, and is
 /// written only when that differs from the command with both bits off.
-fn plan_decode_on(buses: &[BusRequest<'_>], storage: &[BusStorage], list: &mut WriteList<'_>) {
+fn plan_decode_on(buses: &[BusDescription<'_>], storage: &[BusStorage], list: &mut WriteList<'_>) {
     let mut cursor = last_position(buses);
     // One step for each function, which is every position of a checked topology.
     for _ in 0..function_count(buses) {

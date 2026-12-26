@@ -9,7 +9,9 @@
 use pci_configuration_space::{BaseAddressRegister, BaseAddressRegisterSpace};
 
 use crate::plan::{BusStorage, PlanError, function_count};
-use crate::request::{BridgeRequest, BusRequest, FunctionKind, FunctionRequest, RootResources};
+use crate::request::{
+    BridgeDescription, BusDescription, FunctionDescription, FunctionKind, RootBusWindows,
+};
 use crate::walk::{first_position, last_position, next_position, previous_position};
 use crate::window::{ResourceSpace, ResourceWindow};
 
@@ -153,7 +155,7 @@ fn register_request(register: &BaseAddressRegister) -> (ResourceSpace, Requireme
 /// The requests of the registers of a function: its base address registers in slot order, then its
 /// expansion ROM.
 pub(crate) fn requests(
-    function: &FunctionRequest,
+    function: &FunctionDescription,
 ) -> impl Iterator<Item = (RequestSource, ResourceSpace, Requirement)> {
     let slots = function.base_address_registers.iter().enumerate();
     let registers = slots.filter_map(|(slot, register)| {
@@ -180,14 +182,14 @@ pub(crate) fn requests(
 /// Records in `storage` the spaces each bus has, and refuses the first request in pre-order that
 /// none of them holds.
 pub(crate) fn plan_availability(
-    buses: &[BusRequest<'_>],
+    buses: &[BusDescription<'_>],
     storage: &mut [BusStorage],
-    root_resources: RootResources,
+    root_bus_windows: RootBusWindows,
 ) -> Result<(), PlanError> {
     storage[0].available = PerSpace {
-        io: root_resources.io.is_some(),
-        memory: root_resources.memory.is_some(),
-        prefetchable_memory: root_resources.prefetchable_memory.is_some(),
+        io: root_bus_windows.io.is_some(),
+        memory: root_bus_windows.memory.is_some(),
+        prefetchable_memory: root_bus_windows.prefetchable_memory.is_some(),
     };
     let mut cursor = first_position(buses);
     // One step for each function, which is every position of a checked topology.
@@ -206,9 +208,9 @@ pub(crate) fn plan_availability(
             }
         }
         if let FunctionKind::Bridge(bridge) = function.kind
-            && let Some(child_bus) = bridge.child_bus
+            && let Some(child_bus_index) = bridge.child_bus_index
         {
-            storage[child_bus].available = PerSpace {
+            storage[child_bus_index].available = PerSpace {
                 io: available.io && bridge.has_io_window,
                 memory: available.memory,
                 prefetchable_memory: available.prefetchable_memory
@@ -227,7 +229,7 @@ pub(crate) fn plan_availability(
 /// is a multiple of its alignment, and every alignment is a power of two, so requests placed in
 /// descending order of alignment leave no gap.
 pub(crate) fn plan_window_sizes(
-    buses: &[BusRequest<'_>],
+    buses: &[BusDescription<'_>],
     storage: &mut [BusStorage],
 ) -> Result<(), PlanError> {
     let mut cursor = last_position(buses);
@@ -245,12 +247,12 @@ pub(crate) fn plan_window_sizes(
             }
         }
         if let FunctionKind::Bridge(bridge) = function.kind
-            && let Some(child_bus) = bridge.child_bus
+            && let Some(child_bus_index) = bridge.child_bus_index
         {
             // Reverse pre-order has visited all of the child bus, so its sums are complete.
-            let behind = storage[child_bus].requirements;
+            let behind = storage[child_bus_index].requirements;
             add_windows(&mut storage[position.bus], &behind, &bridge).map_err(|space| {
-                PlanError::WindowTooWide {
+                PlanError::WindowTooLarge {
                     function: function.bus_device_function,
                     space,
                 }
@@ -266,7 +268,7 @@ pub(crate) fn plan_window_sizes(
 fn add_windows(
     bus: &mut BusStorage,
     behind: &PerSpace<Requirement>,
-    bridge: &BridgeRequest,
+    bridge: &BridgeDescription,
 ) -> Result<(), ResourceSpace> {
     for space in [
         ResourceSpace::Io,
@@ -287,7 +289,7 @@ fn add_windows(
 /// cannot describe it. Call it only for a size above zero.
 pub(crate) fn bridge_window_requirement(
     behind: Requirement,
-    bridge: &BridgeRequest,
+    bridge: &BridgeDescription,
     space: ResourceSpace,
 ) -> Option<Requirement> {
     let (granularity_bytes, highest_bus_address) = window_limits(bridge, space);
@@ -296,7 +298,7 @@ pub(crate) fn bridge_window_requirement(
 
 /// The granularity of the window of `bridge` in `space`, and the highest address its registers
 /// can describe.
-fn window_limits(bridge: &BridgeRequest, space: ResourceSpace) -> (u64, u64) {
+fn window_limits(bridge: &BridgeDescription, space: ResourceSpace) -> (u64, u64) {
     match space {
         ResourceSpace::Io => {
             let highest_bus_address = if bridge.io_is_32_bit {

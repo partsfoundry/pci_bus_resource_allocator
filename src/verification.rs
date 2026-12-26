@@ -121,13 +121,13 @@ fn an_accepted_window_stays_inside_the_address_space() {
     assert!(made.overlaps(&made));
 }
 
-/// A bridge at device `device` of bus 0 with no register, naming `child_bus`. The link checks read
+/// A bridge at device `device` of bus 0 with no register, naming `child_bus_index`. The link checks read
 /// neither the address nor the bus numbers, so both stay fixed.
-fn linking_bridge(device: u8, child_bus: Option<usize>) -> FunctionRequest {
-    FunctionRequest {
+fn linking_bridge(device: u8, child_bus_index: Option<usize>) -> FunctionDescription {
+    FunctionDescription {
         bus_device_function: BusDeviceFunction::new(0, device, 0).unwrap(),
-        kind: FunctionKind::Bridge(BridgeRequest {
-            child_bus,
+        kind: FunctionKind::Bridge(BridgeDescription {
+            child_bus_index,
             secondary_bus_number: 0,
             has_io_window: false,
             io_is_32_bit: false,
@@ -154,18 +154,18 @@ fn an_accepted_topology_is_one_tree() {
     let left = [linking_bridge(3, links[2])];
     let right = [linking_bridge(4, links[3])];
     let buses = [
-        BusRequest { functions: &root },
-        BusRequest { functions: &left },
-        BusRequest { functions: &right },
+        BusDescription { functions: &root },
+        BusDescription { functions: &left },
+        BusDescription { functions: &right },
     ];
     if check_links(&buses).is_err() {
         return;
     }
     for (index, link) in links.iter().enumerate() {
-        if let Some(child_bus) = *link {
-            assert!(child_bus == 1 || child_bus == 2);
+        if let Some(child_bus_index) = *link {
+            assert!(child_bus_index == 1 || child_bus_index == 2);
             for other in links.iter().skip(index + 1) {
-                assert!(*other != Some(child_bus));
+                assert!(*other != Some(child_bus_index));
             }
         }
     }

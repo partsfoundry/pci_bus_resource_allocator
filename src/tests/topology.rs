@@ -3,16 +3,16 @@ use pci_configuration_space::{BusDeviceFunction, SegmentGroup};
 use super::registers::{MEMORY_32_BIT_TYPE_BITS, MEMORY_64_BIT_TYPE_BITS, sized_register};
 
 use crate::{
-    BridgeRequest, BusNumbers, BusRequest, BusTopology, FunctionKind, FunctionRequest,
-    TopologyError,
+    BridgeDescription, BusDescription, BusNumberRange, BusTopology, FunctionDescription,
+    FunctionKind, TopologyError,
 };
 
 pub(super) fn function_at(bus: u8, device: u8, function: u8) -> BusDeviceFunction {
     BusDeviceFunction::new(bus, device, function).unwrap()
 }
 
-pub(super) fn endpoint(bus: u8, device: u8) -> FunctionRequest {
-    FunctionRequest {
+pub(super) fn endpoint(bus: u8, device: u8) -> FunctionDescription {
+    FunctionDescription {
         bus_device_function: function_at(bus, device, 0),
         kind: FunctionKind::Endpoint,
         command: 0,
@@ -24,12 +24,12 @@ pub(super) fn endpoint(bus: u8, device: u8) -> FunctionRequest {
 pub(super) fn bridge(
     bus: u8,
     device: u8,
-    child_bus: Option<usize>,
+    child_bus_index: Option<usize>,
     secondary_bus_number: u8,
-) -> FunctionRequest {
-    FunctionRequest {
-        kind: FunctionKind::Bridge(BridgeRequest {
-            child_bus,
+) -> FunctionDescription {
+    FunctionDescription {
+        kind: FunctionKind::Bridge(BridgeDescription {
+            child_bus_index,
             secondary_bus_number,
             has_io_window: true,
             io_is_32_bit: false,
@@ -40,7 +40,11 @@ pub(super) fn bridge(
     }
 }
 
-fn with_register(mut function: FunctionRequest, slot: usize, is_64_bit: bool) -> FunctionRequest {
+fn with_register(
+    mut function: FunctionDescription,
+    slot: usize,
+    is_64_bit: bool,
+) -> FunctionDescription {
     let type_bits = if is_64_bit {
         MEMORY_64_BIT_TYPE_BITS
     } else {
@@ -50,24 +54,24 @@ fn with_register(mut function: FunctionRequest, slot: usize, is_64_bit: bool) ->
     function
 }
 
-pub(super) fn numbers(root_bus_number: u8, ceiling: u16) -> BusNumbers {
-    BusNumbers::new(root_bus_number, ceiling).unwrap()
+pub(super) fn numbers(root_bus_number: u8, ceiling: u16) -> BusNumberRange {
+    BusNumberRange::new(root_bus_number, ceiling).unwrap()
 }
 
 /// What `BusTopology::new` says about these buses, with any bus number available.
-fn refusal(buses: &[&[FunctionRequest]]) -> Result<(), TopologyError> {
+fn refusal(buses: &[&[FunctionDescription]]) -> Result<(), TopologyError> {
     refusal_within(buses, numbers(0, 256))
 }
 
 fn refusal_within(
-    buses: &[&[FunctionRequest]],
-    bus_numbers: BusNumbers,
+    buses: &[&[FunctionDescription]],
+    bus_number_range: BusNumberRange,
 ) -> Result<(), TopologyError> {
     let buses: Vec<_> = buses
         .iter()
-        .map(|functions| BusRequest { functions })
+        .map(|functions| BusDescription { functions })
         .collect();
-    BusTopology::new(&buses, bus_numbers).map(|_| ())
+    BusTopology::new(&buses, bus_number_range).map(|_| ())
 }
 
 #[test]
@@ -82,13 +86,13 @@ fn returns_what_a_three_level_tree_was_built_from() {
     let middle = [bridge(1, 0, Some(2), 2)];
     let leaf = [endpoint(2, 0)];
     let buses = [
-        BusRequest { functions: &root },
-        BusRequest { functions: &middle },
-        BusRequest { functions: &leaf },
+        BusDescription { functions: &root },
+        BusDescription { functions: &middle },
+        BusDescription { functions: &leaf },
     ];
     let topology = BusTopology::new(&buses, numbers(0, 3)).unwrap();
     assert!(core::ptr::eq(topology.buses(), &buses[..]));
-    assert_eq!(topology.bus_numbers(), numbers(0, 3));
+    assert_eq!(topology.bus_number_range(), numbers(0, 3));
 }
 
 #[test]
@@ -98,10 +102,10 @@ fn refuses_no_root_bus() {
 
 #[test]
 fn refuses_more_bridges_than_bus_numbers() {
-    let two: &[&[FunctionRequest]] = &[&[bridge(0, 1, None, 0), bridge(0, 2, None, 0)]];
+    let two: &[&[FunctionDescription]] = &[&[bridge(0, 1, None, 0), bridge(0, 2, None, 0)]];
     assert_eq!(
         refusal_within(two, numbers(0, 2)),
-        Err(TopologyError::BusNumbersExhausted {
+        Err(TopologyError::TooManyBridges {
             function: function_at(0, 1, 0),
             ceiling: 2,
         })
@@ -116,7 +120,7 @@ fn refuses_more_bridges_than_bus_numbers() {
             &[&[bridge(5, 1, None, 0), bridge(5, 2, None, 0)]],
             numbers(5, 7)
         ),
-        Err(TopologyError::BusNumbersExhausted {
+        Err(TopologyError::TooManyBridges {
             function: function_at(5, 1, 0),
             ceiling: 7,
         })
@@ -125,12 +129,12 @@ fn refuses_more_bridges_than_bus_numbers() {
 
 #[test]
 fn refuses_a_child_bus_that_is_the_root_or_outside_the_slice() {
-    for child_bus in [0, 2] {
+    for child_bus_index in [0, 2] {
         assert_eq!(
-            refusal(&[&[bridge(0, 1, Some(child_bus), 1)], &[]]),
+            refusal(&[&[bridge(0, 1, Some(child_bus_index), 1)], &[]]),
             Err(TopologyError::InvalidChildBus {
                 function: function_at(0, 1, 0),
-                child_bus,
+                child_bus_index,
             })
         );
     }
@@ -140,9 +144,9 @@ fn refuses_a_child_bus_that_is_the_root_or_outside_the_slice() {
 fn refuses_two_bridges_that_name_one_bus() {
     assert_eq!(
         refusal(&[&[bridge(0, 1, Some(1), 1), bridge(0, 2, Some(1), 1)], &[]]),
-        Err(TopologyError::SharedChildBus {
+        Err(TopologyError::DuplicateChildBus {
             function: function_at(0, 2, 0),
-            child_bus: 1,
+            child_bus_index: 1,
         })
     );
 }
@@ -207,7 +211,7 @@ fn refuses_two_buses_with_one_bus_number() {
     let root = [bridge(0, 1, Some(1), 3), bridge(0, 2, Some(2), 3)];
     assert_eq!(
         refusal(&[&root, &[endpoint(3, 0)], &[endpoint(3, 1)]]),
-        Err(TopologyError::SharedBusNumber {
+        Err(TopologyError::DuplicateBusNumber {
             function: function_at(3, 1, 0),
         })
     );
@@ -287,7 +291,7 @@ fn reports_the_check_that_runs_first() {
         refusal(&[&[wrong_slot]]),
         Err(TopologyError::InvalidChildBus {
             function: function_at(0, 1, 0),
-            child_bus: 7,
+            child_bus_index: 7,
         })
     );
     assert_eq!(
@@ -299,7 +303,7 @@ fn reports_the_check_that_runs_first() {
 #[test]
 fn checks_the_functions_behind_a_bridge_too() {
     let root = [bridge(0, 1, Some(1), 1)];
-    let behind = |functions: &[FunctionRequest]| refusal(&[&root, functions]);
+    let behind = |functions: &[FunctionDescription]| refusal(&[&root, functions]);
 
     let mut other = endpoint(1, 0);
     other.bus_device_function =
@@ -321,7 +325,7 @@ fn checks_the_functions_behind_a_bridge_too() {
     );
     assert_eq!(
         refusal_within(&[&root, &[bridge(1, 0, None, 0)]], numbers(0, 2)),
-        Err(TopologyError::BusNumbersExhausted {
+        Err(TopologyError::TooManyBridges {
             function: function_at(0, 1, 0),
             ceiling: 2,
         })
@@ -352,20 +356,20 @@ pub(super) fn is_tree_of_four(links: &[(usize, Option<usize>)]) -> bool {
 pub(super) const LINK_CHOICES: usize = 6_usize.pow(6);
 
 /// The holding bus and the child bus of six bridges, and the functions of four buses.
-type LinkChoice = ([(usize, Option<usize>); 6], [Vec<FunctionRequest>; 4]);
+type LinkChoice = ([(usize, Option<usize>); 6], [Vec<FunctionDescription>; 4]);
 
 /// The choice of links that has the number `case`, below [`LINK_CHOICES`].
 pub(super) fn link_choice(case: usize) -> LinkChoice {
     // Two bridges on buses 0 and 1, one on buses 2 and 3; each link is `None` or 0 to 4.
     let holders: [(usize, u8); 6] = [(0, 1), (0, 2), (1, 1), (1, 2), (2, 1), (3, 1)];
     let mut digits = case;
-    let mut functions: [Vec<FunctionRequest>; 4] = Default::default();
+    let mut functions: [Vec<FunctionDescription>; 4] = Default::default();
     let links = holders.map(|(holder, device)| {
-        let child_bus = (digits % 6).checked_sub(1);
+        let child_bus_index = (digits % 6).checked_sub(1);
         digits /= 6;
-        let number = child_bus.unwrap_or(0) as u8;
-        functions[holder].push(bridge(holder as u8, device, child_bus, number));
-        (holder, child_bus)
+        let number = child_bus_index.unwrap_or(0) as u8;
+        functions[holder].push(bridge(holder as u8, device, child_bus_index, number));
+        (holder, child_bus_index)
     });
     (links, functions)
 }
@@ -391,7 +395,7 @@ fn refuses_a_bus_number_shared_with_a_bus_further_back() {
     let root = [bridge(0, 1, Some(1), 1), bridge(0, 2, Some(2), 0)];
     assert_eq!(
         refusal(&[&root, &[endpoint(1, 0)], &[endpoint(0, 3)]]),
-        Err(TopologyError::SharedBusNumber {
+        Err(TopologyError::DuplicateBusNumber {
             function: function_at(0, 3, 0),
         })
     );
@@ -403,7 +407,7 @@ fn displays_every_refusal() {
     let cases = [
         (TopologyError::NoRootBus, "the topology has no root bus"),
         (
-            TopologyError::BusNumbersExhausted {
+            TopologyError::TooManyBridges {
                 function,
                 ceiling: 32,
             },
@@ -412,14 +416,14 @@ fn displays_every_refusal() {
         (
             TopologyError::InvalidChildBus {
                 function,
-                child_bus: 12,
+                child_bus_index: 12,
             },
             "bridge 10:02.1 names child bus index 12, which no bus behind a bridge has",
         ),
         (
-            TopologyError::SharedChildBus {
+            TopologyError::DuplicateChildBus {
                 function,
-                child_bus: 12,
+                child_bus_index: 12,
             },
             "bridge 10:02.1 names child bus index 12, which another bridge already names",
         ),
@@ -439,7 +443,7 @@ fn displays_every_refusal() {
             "function 10:02.1 is on a bus that has bus number 10",
         ),
         (
-            TopologyError::SharedBusNumber { function },
+            TopologyError::DuplicateBusNumber { function },
             "function 10:02.1 is on a bus number that an earlier bus has",
         ),
         (

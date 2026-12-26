@@ -18,7 +18,7 @@ use pci_configuration_space::{
 
 use crate::ledger::RangeLedger;
 use crate::plan::{BusStorage, PlanError, WriteList, at_bus, function_count};
-use crate::request::{BusRequest, FunctionKind, FunctionRequest};
+use crate::request::{BusDescription, FunctionDescription, FunctionKind};
 use crate::sizing::{
     IO_WINDOW_GRANULARITY_BYTES, MEMORY_WINDOW_GRANULARITY_BYTES, PerSpace, RequestSource,
     Requirement, bridge_window_requirement, requests, route,
@@ -47,7 +47,7 @@ enum Target {
     /// A base address register or the expansion ROM register.
     Register(RequestSource),
     /// The window of a bridge over the bus at this index.
-    Window { child_bus: usize },
+    Window { child_bus_index: usize },
 }
 
 /// One thing a bus places in one of its windows.
@@ -66,15 +66,19 @@ pub(crate) struct Request {
 /// The iterator copies what it reads from `storage`, so a caller may change `storage` while it
 /// runs.
 pub(crate) fn function_requests<'a>(
-    function: &'a FunctionRequest,
+    function: &'a FunctionDescription,
     bus: &BusStorage,
     storage: &[BusStorage],
 ) -> impl Iterator<Item = Request> + use<'a> {
     let available = bus.available;
     let behind = match function.kind {
-        FunctionKind::Bridge(bridge) => bridge
-            .child_bus
-            .map(|child_bus| (bridge, child_bus, storage[child_bus].requirements)),
+        FunctionKind::Bridge(bridge) => bridge.child_bus_index.map(|child_bus_index| {
+            (
+                bridge,
+                child_bus_index,
+                storage[child_bus_index].requirements,
+            )
+        }),
         FunctionKind::Endpoint => None,
     };
     // The availability pass refused every register that has no space.
@@ -85,38 +89,40 @@ pub(crate) fn function_requests<'a>(
             requirement,
         })
     });
-    let windows = behind.into_iter().flat_map(|(bridge, child_bus, behind)| {
-        [
-            ResourceSpace::Io,
-            ResourceSpace::Memory,
-            ResourceSpace::PrefetchableMemory,
-        ]
+    let windows = behind
         .into_iter()
-        .filter_map(move |space| {
-            let behind = *behind.get(space);
-            if behind.size_bytes == 0 {
-                return None;
-            }
-            // The size pass refused every window that cannot be described.
-            let requirement = bridge_window_requirement(behind, &bridge, space)?;
-            Some(Request {
-                target: Target::Window { child_bus },
-                space,
-                requirement,
+        .flat_map(|(bridge, child_bus_index, behind)| {
+            [
+                ResourceSpace::Io,
+                ResourceSpace::Memory,
+                ResourceSpace::PrefetchableMemory,
+            ]
+            .into_iter()
+            .filter_map(move |space| {
+                let behind = *behind.get(space);
+                if behind.size_bytes == 0 {
+                    return None;
+                }
+                // The size pass refused every window that cannot be described.
+                let requirement = bridge_window_requirement(behind, &bridge, space)?;
+                Some(Request {
+                    target: Target::Window { child_bus_index },
+                    space,
+                    requirement,
+                })
             })
-        })
-    });
+        });
     registers.chain(windows)
 }
 
 /// The largest number of requests that any bus has in either of the two address spaces, which is
 /// the length of range storage that suffices.
-pub(crate) fn needed_ranges(buses: &[BusRequest<'_>], storage: &[BusStorage]) -> usize {
+pub(crate) fn needed_ranges(buses: &[BusDescription<'_>], storage: &[BusStorage]) -> usize {
     let mut needed = 0;
-    for (bus, request) in buses.iter().enumerate() {
+    for (bus, description) in buses.iter().enumerate() {
         let mut io = 0;
         let mut memory = 0;
-        for function in request.functions {
+        for function in description.functions {
             for request in function_requests(function, &storage[bus], storage) {
                 match request.space {
                     ResourceSpace::Io => io += 1,
@@ -132,7 +138,7 @@ pub(crate) fn needed_ranges(buses: &[BusRequest<'_>], storage: &[BusStorage]) ->
 /// Places bus 0, and then, for each bridge in pre-order, writes its windows and places its child
 /// bus. The bus of a bridge is always placed before the walk reaches the bridge.
 pub(crate) fn plan_allocation(
-    buses: &[BusRequest<'_>],
+    buses: &[BusDescription<'_>],
     storage: &mut [BusStorage],
     ranges: &mut [Option<ResourceWindow>],
     list: &mut WriteList<'_>,
@@ -147,13 +153,15 @@ pub(crate) fn plan_allocation(
         let function = &buses[position.bus].functions[position.index];
         if let FunctionKind::Bridge(bridge) = function.kind {
             let windows = bridge
-                .child_bus
-                .map_or(PerSpace::NO_WINDOWS, |child_bus| storage[child_bus].windows);
+                .child_bus_index
+                .map_or(PerSpace::NO_WINDOWS, |child_bus_index| {
+                    storage[child_bus_index].windows
+                });
             let bus_number = storage[position.bus].bus_number;
             let bus_device_function = at_bus(function.bus_device_function, bus_number);
             push_window_writes(list, bus_device_function, windows);
-            if let Some(child_bus) = bridge.child_bus {
-                place_bus(buses, storage, ranges, child_bus, list)?;
+            if let Some(child_bus_index) = bridge.child_bus_index {
+                place_bus(buses, storage, ranges, child_bus_index, list)?;
             }
         }
         cursor = next_position(buses, storage, position);
@@ -169,7 +177,7 @@ pub(crate) fn plan_allocation(
 /// behind it, is aligned to the largest alignment in it, and lies wholly below the lowest highest
 /// address in it.
 fn place_bus(
-    buses: &[BusRequest<'_>],
+    buses: &[BusDescription<'_>],
     storage: &mut [BusStorage],
     ranges: &mut [Option<ResourceWindow>],
     bus: usize,
@@ -200,7 +208,7 @@ fn place_bus(
                                 .allocate_top_down(pool, size_bytes, alignment_bytes)
                                 .ok()
                         })
-                        .ok_or(PlanError::NoSpace {
+                        .ok_or(PlanError::NoRoom {
                             function: function.bus_device_function,
                             space: request.space,
                         })?;
@@ -209,8 +217,8 @@ fn place_bus(
                             let target = at_bus(function.bus_device_function, bus_number);
                             push_register_writes(list, target, function, source, range);
                         }
-                        Target::Window { child_bus } => {
-                            *storage[child_bus].windows.get_mut(request.space) = Some(range);
+                        Target::Window { child_bus_index } => {
+                            *storage[child_bus_index].windows.get_mut(request.space) = Some(range);
                         }
                     }
                 }
@@ -232,7 +240,7 @@ fn pool(window: ResourceWindow, highest_bus_address: u64) -> Option<ResourceWind
 fn push_register_writes(
     list: &mut WriteList<'_>,
     bus_device_function: BusDeviceFunction,
-    function: &FunctionRequest,
+    function: &FunctionDescription,
     source: RequestSource,
     range: ResourceWindow,
 ) {

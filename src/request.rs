@@ -1,6 +1,6 @@
 //! The description of a Peripheral Component Interconnect (PCI) topology that a caller hands in.
 //!
-//! This module owns the request types: the bus numbers a plan may use, the windows of the root bus,
+//! This module owns the description types: the bus numbers a plan may use, the windows of the root bus,
 //! and each bus, function and bridge as firmware numbered and sized them. The types hold what the
 //! caller read and check nothing about each other; [`BusTopology`](crate::BusTopology) does that.
 
@@ -14,12 +14,12 @@ use crate::window::ResourceWindow;
 ///
 /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the range of bus numbers a plan may use; considered BusRange, which does not say what is ranged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct BusNumbers {
+pub struct BusNumberRange {
     root_bus_number: u8,
     ceiling: u16,
 }
 
-impl BusNumbers {
+impl BusNumberRange {
     /// Builds the range that starts at `root_bus_number` and ends below `ceiling`.
     ///
     /// Returns `None` when `ceiling` is above 256, or when `root_bus_number` is not below `ceiling`,
@@ -67,7 +67,7 @@ impl BusNumbers {
 ///
 /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Names the windows of the root bus; considered RootWindows, which would fit the windows of a root port.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RootResources {
+pub struct RootBusWindows {
     /// The window in input and output (I/O) space.
     ///
     /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Follows the variants of ResourceSpace.
@@ -88,18 +88,18 @@ pub struct RootResources {
 ///
 /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what the caller asks the planner to place; considered Description, which hides that it is an input of a plan.
 #[derive(Debug, Clone, Copy)]
-pub struct BusRequest<'a> {
+pub struct BusDescription<'a> {
     /// The functions on this bus.
     ///
     /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the bus's functions in the specification's word.
-    pub functions: &'a [FunctionRequest],
+    pub functions: &'a [FunctionDescription],
 }
 
 /// One function on a bus.
 ///
 /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what the caller asks the planner to place; considered Description, which hides that it is an input of a plan.
 #[derive(Debug, Clone, Copy)]
-pub struct FunctionRequest {
+pub struct FunctionDescription {
     /// The address the function answers at now.
     ///
     /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Follows BusDeviceFunction, command, BaseAddressRegister and ExpansionRomBaseAddressRegister in pci_configuration_space, one each.
@@ -143,7 +143,7 @@ pub enum FunctionKind {
     /// A function with a header of type 1, a bridge to another bus.
     ///
     /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. The specification's words for header types 0 and 1.
-    Bridge(BridgeRequest),
+    Bridge(BridgeDescription),
 }
 
 /// What a bridge carries beyond the fields every function has.
@@ -153,16 +153,16 @@ pub enum FunctionKind {
 ///
 /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what the caller asks the planner to place; considered Description, which hides that it is an input of a plan.
 #[derive(Debug, Clone, Copy)]
-pub struct BridgeRequest {
+pub struct BridgeDescription {
     /// The bus behind the bridge, as an index into the slice of buses, or `None` when nothing is
     /// described behind it. A bridge with no described bus still takes one bus number.
     ///
     /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the bus behind the bridge by its index; considered secondary_bus, which is a bus number in the specification.
-    pub child_bus: Option<usize>,
+    pub child_bus_index: Option<usize>,
 
     /// The secondary bus number firmware wrote in the bridge: what `BridgeBuses::secondary` in
     /// `pci_configuration_space` returned, the number the functions of the child bus answer on now.
-    /// It is not read when `child_bus` is `None`.
+    /// It is not read when `child_bus_index` is `None`.
     ///
     /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Follows secondary of BridgeBuses in pci_configuration_space, with the noun of root_bus_number.
     pub secondary_bus_number: u8,

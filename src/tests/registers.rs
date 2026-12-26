@@ -10,7 +10,7 @@ use pci_configuration_space::{
 };
 
 use super::topology::function_at;
-use crate::FunctionRequest;
+use crate::FunctionDescription;
 
 /// The type bits of an input and output (I/O) base address register.
 pub(super) const IO_TYPE_BITS: u32 = 0b0001;
@@ -100,9 +100,9 @@ pub(super) fn sized_expansion_rom(size_bytes: u64) -> ExpansionRomBaseAddressReg
 
 /// `function` with these registers, in successive slots from slot 0.
 pub(super) fn holding(
-    mut function: FunctionRequest,
+    mut function: FunctionDescription,
     registers: &[BaseAddressRegister],
-) -> FunctionRequest {
+) -> FunctionDescription {
     let mut slot = 0;
     for register in registers {
         function.base_address_registers[slot] = Some(*register);
