@@ -4,13 +4,13 @@ The defect: `check_links` drops check 5, so buses that name each other in a loop
 
 Expected to fail: the harness's assertion that each bus arrives at bus 0 in at most two steps up.
 
-Region: 1 src/topology.rs check_links sha256:e38717fe79b798e64fae15b02384b31506ab0a2218c9c3516c4bcced4924c6be
+Region: 1 src/topology.rs check_links sha256:3e98df3edc6efbce431d61a0043f9300d812310e2f61defb0059622f5a024080
 
 diff --git a/src/topology.rs b/src/topology.rs
 --- a/src/topology.rs
 +++ b/src/topology.rs
-@@ -345,7 +345,7 @@
- pub(crate) fn check_links(buses: &[BusRequest<'_>]) -> Result<(), TopologyError> {
+@@ -354,7 +354,7 @@
+ pub(crate) fn check_links(buses: &[BusDescription<'_>]) -> Result<(), TopologyError> {
      check_child_bus_indexes(buses)?;
      check_one_bridge_per_bus(buses)?;
 -    check_reachable_buses(buses)

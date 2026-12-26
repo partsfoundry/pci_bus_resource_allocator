@@ -5,24 +5,24 @@ use crate::walk::{
     FunctionPosition, first_position, last_position, next_position, previous_position,
     record_holders,
 };
-use crate::{BusRequest, BusStorage, FunctionKind, FunctionRequest};
+use crate::{BusDescription, BusStorage, FunctionDescription, FunctionKind};
 
-fn recursive_walk(buses: &[BusRequest<'_>], bus: usize, visited: &mut Vec<FunctionPosition>) {
+fn recursive_walk(buses: &[BusDescription<'_>], bus: usize, visited: &mut Vec<FunctionPosition>) {
     for (index, function) in buses[bus].functions.iter().enumerate() {
         visited.push(FunctionPosition { bus, index });
         if let FunctionKind::Bridge(link) = function.kind
-            && let Some(child_bus) = link.child_bus
+            && let Some(child_bus_index) = link.child_bus_index
         {
-            recursive_walk(buses, child_bus, visited);
+            recursive_walk(buses, child_bus_index, visited);
         }
     }
 }
 
 /// Checks both walks of these buses against a recursive one, and returns the number of positions.
-fn check_both_ways(functions: &[Vec<FunctionRequest>]) -> usize {
+fn check_both_ways(functions: &[Vec<FunctionDescription>]) -> usize {
     let buses: Vec<_> = functions
         .iter()
-        .map(|functions| BusRequest { functions })
+        .map(|functions| BusDescription { functions })
         .collect();
     let mut storage = vec![BusStorage::EMPTY; buses.len()];
     record_holders(&buses, &mut storage);
@@ -85,7 +85,7 @@ fn passes_bridges_to_buses_without_functions_and_endpoints_between_bridges() {
 
 #[test]
 fn has_no_position_when_the_root_bus_has_no_function() {
-    let buses = [BusRequest { functions: &[] }];
+    let buses = [BusDescription { functions: &[] }];
     assert_eq!(first_position(&buses), None);
     assert_eq!(last_position(&buses), None);
 }

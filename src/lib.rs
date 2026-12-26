@@ -6,9 +6,9 @@
 //! decode off, assigns bus numbers, assigns an address to every base address register, expansion
 //! read-only memory (ROM) register and bridge window, writes them and turns decode on again.
 //!
-//! A caller describes the buses that firmware numbered, with [`BusRequest`], [`FunctionRequest`]
-//! and [`BridgeRequest`], and [`BusTopology`] checks the description once. [`plan_bus_resources`]
-//! takes a checked topology, the windows of the root bus in [`RootResources`] and [`PlanStorage`],
+//! A caller describes the buses that firmware numbered, with [`BusDescription`], [`FunctionDescription`]
+//! and [`BridgeDescription`], and [`BusTopology`] checks the description once. [`plan_bus_resources`]
+//! takes a checked topology, the windows of the root bus in [`RootBusWindows`] and [`PlanStorage`],
 //! and returns [`RegisterWrite`] values. It refuses a topology when a register has no window, when
 //! a window sized by its rules does not fit its bridge, or when a root window has no room.
 //!
@@ -22,7 +22,7 @@
 //! caller-provided storage, refuses overlaps and picks the highest aligned free block of a pool.
 //! The crate is `no_std`, forbids `unsafe` code and depends on `pci_configuration_space` alone.
 //!
-//! Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Considered pci_bus_resource_allocator (chosen: it names the PCI bus resources the crate assigns, the word Linux uses for them), pci_resource_allocator (drops the bus that carries bus numbers and bridge windows) and pci_bus_planner (the ruling's word planner, but the crate assigns addresses and bus numbers, which allocator names).
+//! Name: ratified 2026-12-25 (UTC).
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
@@ -39,7 +39,8 @@ mod window;
 pub use crate::ledger::{RangeLedger, RangeLedgerError};
 pub use crate::plan::{BusStorage, PlanError, PlanStorage, RegisterWrite, plan_bus_resources};
 pub use crate::request::{
-    BridgeRequest, BusNumbers, BusRequest, FunctionKind, FunctionRequest, RootResources,
+    BridgeDescription, BusDescription, BusNumberRange, FunctionDescription, FunctionKind,
+    RootBusWindows,
 };
 pub use crate::topology::{BusTopology, TopologyError};
 pub use crate::window::{ResourceSpace, ResourceWindow};

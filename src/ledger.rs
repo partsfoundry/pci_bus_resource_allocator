@@ -15,7 +15,7 @@ use crate::window::ResourceWindow;
 /// free block of a pool. The first `recorded_count` entries of the storage are `Some`; the rest
 /// are unused.
 ///
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Names the crate's own record of assigned ranges; considered RangeArena (NetBSD's vmem word, and this crate keeps no vmem) and AllocationTable (a generic word the naming rules refuse).
+/// Name: ratified 2026-12-25 (UTC).
 #[derive(Debug)]
 pub struct RangeLedger<'a> {
     storage: &'a mut [Option<ResourceWindow>],
@@ -24,38 +24,38 @@ pub struct RangeLedger<'a> {
 
 /// The reasons a [`RangeLedger`] refuses a request.
 ///
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Names the ledger's refusals; follows the crate's error enum naming.
+/// Name: ratified 2026-12-25 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RangeLedgerError {
     /// The requested range overlaps a range the ledger already holds.
     ///
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Names the refusal of record when a range overlaps one already recorded.
+    /// Name: ratified 2026-12-25 (UTC).
     Overlaps {
         /// The first overlapping range, in the order the ledger recorded them.
         ///
-        /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. The recorded range the request overlaps.
+        /// Name: ratified 2026-12-25 (UTC).
         existing: ResourceWindow,
         /// The range the caller asked to record.
         ///
-        /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. The range the caller asked to record.
+        /// Name: ratified 2026-12-25 (UTC).
         requested: ResourceWindow,
     },
     /// No aligned free block in the pool can hold the request.
     ///
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Names the refusal of allocate_top_down when no aligned free block in the pool can hold the request.
-    NoSpace,
+    /// Name: ratified 2026-12-25 (UTC).
+    NoRoom,
     /// The storage slice has no room for another record.
     ///
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Names the refusal when the caller-provided storage slice holds no room for another record.
-    Full,
+    /// Name: ratified 2026-12-25 (UTC).
+    TooManyRanges,
     /// The alignment is zero or not a power of two.
     ///
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Names the refusal when alignment_bytes is zero or not a power of two.
+    /// Name: ratified 2026-12-25 (UTC).
     InvalidAlignment,
     /// The requested size is zero.
     ///
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Names the refusal when size_bytes is zero.
+    /// Name: ratified 2026-12-25 (UTC).
     ZeroSize,
 }
 
@@ -73,10 +73,10 @@ impl fmt::Display for RangeLedgerError {
                 existing.base_bus_address(),
                 existing.limit_bus_address(),
             ),
-            Self::NoSpace => {
-                output.write_str("no aligned free block in the pool holds the request")
+            Self::NoRoom => output.write_str("no aligned free block in the pool holds the request"),
+            Self::TooManyRanges => {
+                output.write_str("the ledger storage has no room for another range")
             }
-            Self::Full => output.write_str("the ledger storage has no room for another range"),
             Self::InvalidAlignment => {
                 output.write_str("the alignment in bytes is zero or not a power of two")
             }
@@ -91,7 +91,7 @@ impl<'a> RangeLedger<'a> {
     /// Starts an empty ledger over `storage`, which it uses from index 0 and whose earlier
     /// contents it ignores.
     ///
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Constructor name; wraps a caller-provided slice so the crate allocates nothing.
+    /// Name: ratified 2026-12-25 (UTC).
     #[must_use]
     pub fn new(storage: &'a mut [Option<ResourceWindow>]) -> Self {
         Self {
@@ -103,10 +103,10 @@ impl<'a> RangeLedger<'a> {
     /// Records `range` as assigned.
     ///
     /// Returns [`RangeLedgerError::Overlaps`] when `range` overlaps a recorded range, naming the
-    /// first such range in recorded order, and [`RangeLedgerError::Full`] when the storage has no
+    /// first such range in recorded order, and [`RangeLedgerError::TooManyRanges`] when the storage has no
     /// room. Overlap is checked before fullness. A refusal leaves the ledger unchanged.
     ///
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. The verb for recording an assigned range; a second placement that overlaps it is refused.
+    /// Name: ratified 2026-12-25 (UTC).
     pub fn record(&mut self, range: ResourceWindow) -> Result<(), RangeLedgerError> {
         if let Some(existing) = self.first_overlap(&range) {
             return Err(RangeLedgerError::Overlaps {
@@ -124,11 +124,11 @@ impl<'a> RangeLedger<'a> {
     /// overlaps no recorded range. The refusals are checked in order:
     /// [`RangeLedgerError::ZeroSize`] when `size_bytes` is zero,
     /// [`RangeLedgerError::InvalidAlignment`] when `alignment_bytes` is zero or not a power of two,
-    /// [`RangeLedgerError::Full`] when the storage has no room, and
-    /// [`RangeLedgerError::NoSpace`] when no such base exists. A refusal leaves the ledger
+    /// [`RangeLedgerError::TooManyRanges`] when the storage has no room, and
+    /// [`RangeLedgerError::NoRoom`] when no such base exists. A refusal leaves the ledger
     /// unchanged.
     ///
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Names the direction the allocator picks the highest aligned free block; considered reserve, which hides that the ledger records it.
+    /// Name: ratified 2026-12-25 (UTC).
     pub fn allocate_top_down(
         &mut self,
         pool: ResourceWindow,
@@ -142,7 +142,7 @@ impl<'a> RangeLedger<'a> {
             return Err(RangeLedgerError::InvalidAlignment);
         }
         if self.recorded_count == self.storage.len() {
-            return Err(RangeLedgerError::Full);
+            return Err(RangeLedgerError::TooManyRanges);
         }
         let pool_base_bus_address = pool.base_bus_address();
         // The inclusive last address the next candidate may end at. Each recorded range bounds it
@@ -151,15 +151,15 @@ impl<'a> RangeLedger<'a> {
         for _ in 0..=self.recorded_count {
             let span = u128::from(limit_bus_address) - u128::from(pool_base_bus_address) + 1;
             if span < u128::from(size_bytes) {
-                return Err(RangeLedgerError::NoSpace);
+                return Err(RangeLedgerError::NoRoom);
             }
             let highest_base_bus_address = limit_bus_address - (size_bytes - 1);
             let base_bus_address = highest_base_bus_address & !(alignment_bytes - 1);
             if base_bus_address < pool_base_bus_address {
-                return Err(RangeLedgerError::NoSpace);
+                return Err(RangeLedgerError::NoRoom);
             }
             let Some(candidate) = ResourceWindow::new(base_bus_address, size_bytes) else {
-                return Err(RangeLedgerError::NoSpace);
+                return Err(RangeLedgerError::NoRoom);
             };
             match self.first_overlap(&candidate) {
                 None => {
@@ -168,18 +168,18 @@ impl<'a> RangeLedger<'a> {
                 }
                 Some(existing) => {
                     if existing.base_bus_address() <= pool_base_bus_address {
-                        return Err(RangeLedgerError::NoSpace);
+                        return Err(RangeLedgerError::NoRoom);
                     }
                     limit_bus_address = existing.base_bus_address() - 1;
                 }
             }
         }
-        Err(RangeLedgerError::NoSpace)
+        Err(RangeLedgerError::NoRoom)
     }
 
     /// The number of ranges recorded.
     ///
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Follows std's spelling for the count of recorded ranges.
+    /// Name: ratified 2026-12-25 (UTC).
     #[must_use]
     pub fn len(&self) -> usize {
         self.recorded_count
@@ -187,7 +187,7 @@ impl<'a> RangeLedger<'a> {
 
     /// Whether no range is recorded.
     ///
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Follows std's spelling for a collection with no entries; clippy pairs it with len.
+    /// Name: ratified 2026-12-25 (UTC).
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.recorded_count == 0
@@ -208,7 +208,7 @@ impl<'a> RangeLedger<'a> {
     /// Stores `range` after the last recorded entry, or refuses when the storage is full.
     fn append(&mut self, range: ResourceWindow) -> Result<(), RangeLedgerError> {
         let Some(slot) = self.storage.get_mut(self.recorded_count) else {
-            return Err(RangeLedgerError::Full);
+            return Err(RangeLedgerError::TooManyRanges);
         };
         *slot = Some(range);
         self.recorded_count += 1;

@@ -8,12 +8,12 @@ use super::topology::{
     LINK_CHOICES, bridge, endpoint, function_at, is_tree_of_four, link_choice, numbers,
 };
 use crate::{
-    BusNumbers, BusRequest, BusStorage, BusTopology, FunctionKind, FunctionRequest, PlanError,
-    PlanStorage, RegisterWrite, RootResources, plan_bus_resources,
+    BusDescription, BusNumberRange, BusStorage, BusTopology, FunctionDescription, FunctionKind,
+    PlanError, PlanStorage, RegisterWrite, RootBusWindows, plan_bus_resources,
 };
 
 /// No root window: the buses of these tests have no register.
-const NO_ROOT_RESOURCES: RootResources = RootResources {
+const NO_ROOT_BUS_WINDOWS: RootBusWindows = RootBusWindows {
     io: None,
     memory: None,
     prefetchable_memory: None,
@@ -21,22 +21,22 @@ const NO_ROOT_RESOURCES: RootResources = RootResources {
 
 /// The plan of these buses with storage of these lengths.
 fn planned_with(
-    functions: &[Vec<FunctionRequest>],
-    bus_numbers: BusNumbers,
+    functions: &[Vec<FunctionDescription>],
+    bus_number_range: BusNumberRange,
     bus_entries: usize,
     write_entries: usize,
 ) -> Result<Vec<RegisterWrite>, PlanError> {
     let buses: Vec<_> = functions
         .iter()
-        .map(|functions| BusRequest { functions })
+        .map(|functions| BusDescription { functions })
         .collect();
-    let topology = BusTopology::new(&buses, bus_numbers).unwrap();
+    let topology = BusTopology::new(&buses, bus_number_range).unwrap();
     let mut bus_storage = vec![BusStorage::EMPTY; bus_entries];
-    let mut writes = vec![RegisterWrite::EMPTY; write_entries];
+    let mut writes = vec![RegisterWrite::PLACEHOLDER; write_entries];
     let mut ranges = [None; 64];
     plan_bus_resources(
         &topology,
-        NO_ROOT_RESOURCES,
+        NO_ROOT_BUS_WINDOWS,
         PlanStorage {
             writes: &mut writes,
             buses: &mut bus_storage,
@@ -47,8 +47,11 @@ fn planned_with(
 }
 
 /// The plan of these buses with ample storage.
-fn planned(functions: &[Vec<FunctionRequest>], bus_numbers: BusNumbers) -> Vec<RegisterWrite> {
-    planned_with(functions, bus_numbers, functions.len(), 4096).unwrap()
+fn planned(
+    functions: &[Vec<FunctionDescription>],
+    bus_number_range: BusNumberRange,
+) -> Vec<RegisterWrite> {
+    planned_with(functions, bus_number_range, functions.len(), 4096).unwrap()
 }
 
 fn command_write(function: BusDeviceFunction, value: u16) -> RegisterWrite {
@@ -84,14 +87,14 @@ fn closed_windows(function: BusDeviceFunction) -> [RegisterWrite; 6] {
     ]
 }
 
-fn with_command(mut function: FunctionRequest, command: u16) -> FunctionRequest {
+fn with_command(mut function: FunctionDescription, command: u16) -> FunctionDescription {
     function.command = command;
     function
 }
 
 /// The numbers a plan gives, by a recursive pre-order numbering.
 fn number_in_order(
-    buses: &[Vec<FunctionRequest>],
+    buses: &[Vec<FunctionDescription>],
     bus: usize,
     number: u8,
     next: &mut u8,
@@ -103,8 +106,8 @@ fn number_in_order(
         };
         let secondary = *next;
         *next += 1;
-        if let Some(child_bus) = link.child_bus {
-            number_in_order(buses, child_bus, secondary, next, expected);
+        if let Some(child_bus_index) = link.child_bus_index {
+            number_in_order(buses, child_bus_index, secondary, next, expected);
         }
         expected[bus][index] = Some([number, secondary, *next - 1]);
     }
@@ -125,10 +128,10 @@ fn numbers_every_small_tree_without_losing_a_write() {
             function.command = command;
         }
         for root_bus_number in [0, 7] {
-            let bus_numbers = numbers(root_bus_number, 256);
-            let firmware = number_as_firmware(&mut functions, bus_numbers);
-            let mut machine = SimulatedBuses::new(&functions, &firmware, bus_numbers);
-            for write in planned(&functions, bus_numbers) {
+            let bus_number_range = numbers(root_bus_number, 256);
+            let firmware = number_as_firmware(&mut functions, bus_number_range);
+            let mut machine = SimulatedBuses::new(&functions, &firmware, bus_number_range);
+            for write in planned(&functions, bus_number_range) {
                 machine.apply(&write);
             }
 
@@ -136,9 +139,9 @@ fn numbers_every_small_tree_without_losing_a_write() {
             let mut next = root_bus_number + 1;
             number_in_order(&functions, 0, root_bus_number, &mut next, &mut expected);
             for (bus, functions) in functions.iter().enumerate() {
-                for (index, request) in functions.iter().enumerate() {
+                for (index, description) in functions.iter().enumerate() {
                     let function = &machine.functions[bus][index];
-                    assert_eq!(function.command, request.command & !0x0003, "{links:?}");
+                    assert_eq!(function.command, description.command & !0x0003, "{links:?}");
                     assert_eq!(function.numbers, expected[bus][index], "{links:?}");
                 }
             }
@@ -212,8 +215,8 @@ fn gives_one_number_to_a_bridge_with_no_described_bus() {
 fn numbers_a_chain_of_255_bridges_up_to_the_ceiling() {
     let chain: Vec<_> = (0..255_u8)
         .map(|bus| {
-            let child_bus = (bus < 254).then(|| usize::from(bus) + 1);
-            vec![bridge(bus, 0, child_bus, bus + 1)]
+            let child_bus_index = (bus < 254).then(|| usize::from(bus) + 1);
+            vec![bridge(bus, 0, child_bus_index, bus + 1)]
         })
         .collect();
     let writes = planned(&chain, numbers(0, 256));
@@ -228,17 +231,17 @@ fn numbers_a_chain_of_255_bridges_up_to_the_ceiling() {
 #[test]
 fn reports_the_length_that_short_storage_needs() {
     let buses = [vec![bridge(0, 1, Some(1), 1)], Vec::new()];
-    let bus_numbers = numbers(0, 256);
-    let needed = Err(PlanError::TooFewWrites { needed: 8 });
-    assert_eq!(planned_with(&buses, bus_numbers, 2, 7), needed);
-    assert_eq!(planned_with(&buses, bus_numbers, 2, 0), needed);
+    let bus_number_range = numbers(0, 256);
+    let needed = Err(PlanError::TooManyWrites { needed: 8 });
+    assert_eq!(planned_with(&buses, bus_number_range, 2, 7), needed);
+    assert_eq!(planned_with(&buses, bus_number_range, 2, 0), needed);
     assert_eq!(
-        planned_with(&buses, bus_numbers, 1, 0),
-        Err(PlanError::TooFewBuses { needed: 2 })
+        planned_with(&buses, bus_number_range, 1, 0),
+        Err(PlanError::TooManyBuses { needed: 2 })
     );
-    let exact = planned_with(&buses, bus_numbers, 2, 8).unwrap();
+    let exact = planned_with(&buses, bus_number_range, 2, 8).unwrap();
     assert_eq!(exact.len(), 8);
-    assert_eq!(planned_with(&buses, bus_numbers, 5, 9), Ok(exact));
+    assert_eq!(planned_with(&buses, bus_number_range, 5, 9), Ok(exact));
 }
 
 #[test]
@@ -254,12 +257,12 @@ fn plans_the_same_in_storage_that_held_another_plan() {
         vec![endpoint(2, 0)],
     ];
     let mut bus_storage = [BusStorage::EMPTY; 3];
-    let mut writes = [RegisterWrite::EMPTY; 64];
+    let mut writes = [RegisterWrite::PLACEHOLDER; 64];
     let mut ranges = [None; 8];
     for functions in [&nested, &crossed] {
         let buses: Vec<_> = functions
             .iter()
-            .map(|functions| BusRequest { functions })
+            .map(|functions| BusDescription { functions })
             .collect();
         let topology = BusTopology::new(&buses, numbers(0, 256)).unwrap();
         let storage = PlanStorage {
@@ -267,7 +270,7 @@ fn plans_the_same_in_storage_that_held_another_plan() {
             buses: &mut bus_storage,
             ranges: &mut ranges,
         };
-        let reused = plan_bus_resources(&topology, NO_ROOT_RESOURCES, storage).unwrap();
+        let reused = plan_bus_resources(&topology, NO_ROOT_BUS_WINDOWS, storage).unwrap();
         assert_eq!(reused, planned(functions, numbers(0, 256)));
     }
 }
@@ -282,7 +285,7 @@ fn plans_nothing_for_an_empty_root_bus() {
 
 #[test]
 fn has_entries_to_fill_static_storage_with() {
-    static WRITES: [RegisterWrite; 2] = [RegisterWrite::EMPTY; 2];
+    static WRITES: [RegisterWrite; 2] = [RegisterWrite::PLACEHOLDER; 2];
     static BUSES: [BusStorage; 2] = [BusStorage::EMPTY; 2];
     for write in WRITES {
         assert_eq!(write.function, function_at(0, 0, 0));
@@ -298,11 +301,11 @@ fn has_entries_to_fill_static_storage_with() {
 fn displays_both_refusals() {
     let cases = [
         (
-            PlanError::TooFewBuses { needed: 3 },
+            PlanError::TooManyBuses { needed: 3 },
             "the topology has 3 buses, more than the bus storage holds",
         ),
         (
-            PlanError::TooFewWrites { needed: 12 },
+            PlanError::TooManyWrites { needed: 12 },
             "the plan has 12 writes, more than the write storage holds",
         ),
     ];

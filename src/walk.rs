@@ -11,7 +11,7 @@
 //! reaches.
 
 use crate::plan::BusStorage;
-use crate::request::{BusRequest, FunctionKind};
+use crate::request::{BusDescription, FunctionKind};
 
 /// A function, named by the index of its bus and its index on that bus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,26 +23,26 @@ pub(crate) struct FunctionPosition {
 }
 
 /// Records in `storage`, for each bus behind a bridge, the position of that bridge.
-pub(crate) fn record_holders(buses: &[BusRequest<'_>], storage: &mut [BusStorage]) {
-    for (bus, request) in buses.iter().enumerate() {
-        for (index, function) in request.functions.iter().enumerate() {
+pub(crate) fn record_holders(buses: &[BusDescription<'_>], storage: &mut [BusStorage]) {
+    for (bus, description) in buses.iter().enumerate() {
+        for (index, function) in description.functions.iter().enumerate() {
             if let FunctionKind::Bridge(bridge) = function.kind
-                && let Some(child_bus) = bridge.child_bus
+                && let Some(child_bus_index) = bridge.child_bus_index
             {
-                storage[child_bus].holder = FunctionPosition { bus, index };
+                storage[child_bus_index].holder = FunctionPosition { bus, index };
             }
         }
     }
 }
 
 /// The first position of pre-order, or `None` when bus 0 has no function.
-pub(crate) fn first_position(buses: &[BusRequest<'_>]) -> Option<FunctionPosition> {
+pub(crate) fn first_position(buses: &[BusDescription<'_>]) -> Option<FunctionPosition> {
     (!buses[0].functions.is_empty()).then_some(FunctionPosition { bus: 0, index: 0 })
 }
 
 /// The position after `position` in pre-order, or `None` after the last one.
 pub(crate) fn next_position(
-    buses: &[BusRequest<'_>],
+    buses: &[BusDescription<'_>],
     storage: &[BusStorage],
     position: FunctionPosition,
 ) -> Option<FunctionPosition> {
@@ -65,7 +65,7 @@ pub(crate) fn next_position(
 }
 
 /// The last position of pre-order, or `None` when bus 0 has no function.
-pub(crate) fn last_position(buses: &[BusRequest<'_>]) -> Option<FunctionPosition> {
+pub(crate) fn last_position(buses: &[BusDescription<'_>]) -> Option<FunctionPosition> {
     let index = buses[0].functions.len().checked_sub(1)?;
     Some(last_position_below(
         buses,
@@ -75,7 +75,7 @@ pub(crate) fn last_position(buses: &[BusRequest<'_>]) -> Option<FunctionPosition
 
 /// The position before `position` in pre-order, or `None` before the first one.
 pub(crate) fn previous_position(
-    buses: &[BusRequest<'_>],
+    buses: &[BusDescription<'_>],
     storage: &[BusStorage],
     position: FunctionPosition,
 ) -> Option<FunctionPosition> {
@@ -90,20 +90,20 @@ pub(crate) fn previous_position(
 
 /// The last function of the bus behind `position`, when it is a bridge to a bus with functions.
 fn last_position_behind(
-    buses: &[BusRequest<'_>],
+    buses: &[BusDescription<'_>],
     position: FunctionPosition,
 ) -> Option<FunctionPosition> {
     let FunctionKind::Bridge(bridge) = buses[position.bus].functions[position.index].kind else {
         return None;
     };
-    let bus = bridge.child_bus?;
+    let bus = bridge.child_bus_index?;
     let index = buses[bus].functions.len().checked_sub(1)?;
     Some(FunctionPosition { bus, index })
 }
 
 /// The position that pre-order visits last among `position` and everything behind it.
 fn last_position_below(
-    buses: &[BusRequest<'_>],
+    buses: &[BusDescription<'_>],
     mut position: FunctionPosition,
 ) -> FunctionPosition {
     // One step down for each level of the tree, so a checked topology never reaches the bound.

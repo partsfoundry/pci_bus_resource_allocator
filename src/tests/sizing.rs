@@ -5,8 +5,9 @@ use super::registers::{
 use super::topology::{bridge, endpoint, function_at, numbers};
 use crate::sizing::{Requirement, window_requirement};
 use crate::{
-    BridgeRequest, BusRequest, BusStorage, BusTopology, FunctionKind, FunctionRequest, PlanError,
-    PlanStorage, RegisterWrite, ResourceSpace, ResourceWindow, RootResources, plan_bus_resources,
+    BridgeDescription, BusDescription, BusStorage, BusTopology, FunctionDescription, FunctionKind,
+    PlanError, PlanStorage, RegisterWrite, ResourceSpace, ResourceWindow, RootBusWindows,
+    plan_bus_resources,
 };
 
 const KIBIBYTE: u64 = 1 << 10;
@@ -14,12 +15,12 @@ const MEBIBYTE: u64 = 1 << 20;
 const GIBIBYTE: u64 = 1 << 30;
 
 /// One bus for each entry: bus number `i` is the bus at index `i`.
-type Buses = Vec<Vec<FunctionRequest>>;
+type Buses = Vec<Vec<FunctionDescription>>;
 
 /// All three root windows.
-fn all_windows() -> RootResources {
+fn all_windows() -> RootBusWindows {
     let window = ResourceWindow::new(0, u64::MAX);
-    RootResources {
+    RootBusWindows {
         io: window,
         memory: window,
         prefetchable_memory: window,
@@ -27,17 +28,17 @@ fn all_windows() -> RootResources {
 }
 
 /// All three root windows but the one of `space`.
-fn without(space: ResourceSpace) -> RootResources {
-    let mut root_resources = all_windows();
+fn without(space: ResourceSpace) -> RootBusWindows {
+    let mut root_bus_windows = all_windows();
     match space {
-        ResourceSpace::Io => root_resources.io = None,
-        ResourceSpace::Memory => root_resources.memory = None,
-        ResourceSpace::PrefetchableMemory => root_resources.prefetchable_memory = None,
+        ResourceSpace::Io => root_bus_windows.io = None,
+        ResourceSpace::Memory => root_bus_windows.memory = None,
+        ResourceSpace::PrefetchableMemory => root_bus_windows.prefetchable_memory = None,
     }
-    root_resources
+    root_bus_windows
 }
 
-const NO_WINDOWS: RootResources = RootResources {
+const NO_WINDOWS: RootBusWindows = RootBusWindows {
     io: None,
     memory: None,
     prefetchable_memory: None,
@@ -46,13 +47,13 @@ const NO_WINDOWS: RootResources = RootResources {
 /// The plan of these buses in this storage.
 fn planned_in(
     functions: &Buses,
-    root_resources: RootResources,
+    root_bus_windows: RootBusWindows,
     bus_storage: &mut [BusStorage],
     writes: &mut [RegisterWrite],
 ) -> Result<Vec<RegisterWrite>, PlanError> {
     let buses: Vec<_> = functions
         .iter()
-        .map(|functions| BusRequest { functions })
+        .map(|functions| BusDescription { functions })
         .collect();
     let topology = BusTopology::new(&buses, numbers(0, 256)).unwrap();
     let mut ranges = [None; 64];
@@ -61,14 +62,14 @@ fn planned_in(
         buses: bus_storage,
         ranges: &mut ranges,
     };
-    plan_bus_resources(&topology, root_resources, storage).map(<[RegisterWrite]>::to_vec)
+    plan_bus_resources(&topology, root_bus_windows, storage).map(<[RegisterWrite]>::to_vec)
 }
 
 /// The answer of a plan with ample storage.
-fn answer(functions: &Buses, root_resources: RootResources) -> Result<(), PlanError> {
+fn answer(functions: &Buses, root_bus_windows: RootBusWindows) -> Result<(), PlanError> {
     let mut bus_storage = vec![BusStorage::EMPTY; functions.len()];
-    let mut writes = [RegisterWrite::EMPTY; 256];
-    planned_in(functions, root_resources, &mut bus_storage, &mut writes).map(|_| ())
+    let mut writes = [RegisterWrite::PLACEHOLDER; 256];
+    planned_in(functions, root_bus_windows, &mut bus_storage, &mut writes).map(|_| ())
 }
 
 fn unavailable(bus: u8, device: u8, space: ResourceSpace) -> Result<(), PlanError> {
@@ -78,32 +79,37 @@ fn unavailable(bus: u8, device: u8, space: ResourceSpace) -> Result<(), PlanErro
 
 fn too_wide(bus: u8, device: u8, space: ResourceSpace) -> Result<(), PlanError> {
     let function = function_at(bus, device, 0);
-    Err(PlanError::WindowTooWide { function, space })
+    Err(PlanError::WindowTooLarge { function, space })
 }
 
-/// A bridge at `bus`:`device` to the bus at index and number `child_bus`, then changed.
+/// A bridge at `bus`:`device` to the bus at index and number `child_bus_index`, then changed.
 fn link(
     bus: u8,
     device: u8,
-    child_bus: u8,
-    change: impl FnOnce(&mut BridgeRequest),
-) -> FunctionRequest {
-    let mut function = bridge(bus, device, Some(usize::from(child_bus)), child_bus);
-    let FunctionKind::Bridge(mut request) = function.kind else {
+    child_bus_index: u8,
+    change: impl FnOnce(&mut BridgeDescription),
+) -> FunctionDescription {
+    let mut function = bridge(
+        bus,
+        device,
+        Some(usize::from(child_bus_index)),
+        child_bus_index,
+    );
+    let FunctionKind::Bridge(mut description) = function.kind else {
         panic!("not a bridge");
     };
-    change(&mut request);
-    function.kind = FunctionKind::Bridge(request);
+    change(&mut description);
+    function.kind = FunctionKind::Bridge(description);
     function
 }
 
 /// A bridge with a 16-bit input and output (I/O) window and a 64-bit prefetchable window.
-fn plain(bus: u8, device: u8, child_bus: u8) -> FunctionRequest {
-    link(bus, device, child_bus, |_| {})
+fn plain(bus: u8, device: u8, child_bus_index: u8) -> FunctionDescription {
+    link(bus, device, child_bus_index, |_| {})
 }
 
 /// An endpoint at `bus`:`device` with registers of these type bits and sizes.
-fn holder(bus: u8, device: u8, registers: &[(u32, u64)]) -> FunctionRequest {
+fn holder(bus: u8, device: u8, registers: &[(u32, u64)]) -> FunctionDescription {
     let registers: Vec<_> = registers
         .iter()
         .map(|&(type_bits, size_bytes)| sized_register(type_bits, size_bytes))
@@ -111,13 +117,13 @@ fn holder(bus: u8, device: u8, registers: &[(u32, u64)]) -> FunctionRequest {
     holding(endpoint(bus, device), &registers)
 }
 
-fn with_expansion_rom(mut function: FunctionRequest, size_bytes: u64) -> FunctionRequest {
+fn with_expansion_rom(mut function: FunctionDescription, size_bytes: u64) -> FunctionDescription {
     function.expansion_rom = Some(sized_expansion_rom(size_bytes));
     function
 }
 
 /// The root bus with `bridge` on it, and one endpoint with these registers behind it.
-fn behind(bridge: FunctionRequest, registers: &[(u32, u64)]) -> Buses {
+fn behind(bridge: FunctionDescription, registers: &[(u32, u64)]) -> Buses {
     vec![vec![bridge], vec![holder(1, 0, registers)]]
 }
 
@@ -131,7 +137,7 @@ fn moves_a_prefetchable_register_to_memory_when_its_own_window_is_absent() {
     )]];
     assert_eq!(answer(&root, without(space)), Ok(()));
     assert_eq!(answer(&root, without(ResourceSpace::Memory)), Ok(()));
-    let neither = RootResources {
+    let neither = RootBusWindows {
         memory: None,
         ..without(space)
     };
@@ -454,20 +460,23 @@ fn checks_the_refusals_in_order() {
     let wide = behind(plain(0, 1, 1), &large);
     let mut both = wide.clone();
     both[0].push(holder(0, 2, &[(MEMORY_32_BIT_TYPE_BITS, 16)]));
-    let root_resources = without(ResourceSpace::Memory);
+    let root_bus_windows = without(ResourceSpace::Memory);
     let mut two_buses = [BusStorage::EMPTY; 2];
 
     let mut planned = |functions: &Buses, entries: usize| {
         planned_in(
             functions,
-            root_resources,
+            root_bus_windows,
             &mut two_buses[..entries],
             &mut [],
         )
     };
     let function = function_at(0, 2, 0);
     let space = ResourceSpace::Memory;
-    assert_eq!(planned(&both, 1), Err(PlanError::TooFewBuses { needed: 2 }));
+    assert_eq!(
+        planned(&both, 1),
+        Err(PlanError::TooManyBuses { needed: 2 })
+    );
     assert_eq!(
         planned(&both, 2),
         Err(PlanError::WindowUnavailable { function, space })
@@ -479,7 +488,7 @@ fn checks_the_refusals_in_order() {
     let fits = behind(plain(0, 1, 1), &[(IO_TYPE_BITS, 4)]);
     assert!(matches!(
         planned(&fits, 2),
-        Err(PlanError::TooFewWrites { .. })
+        Err(PlanError::TooManyWrites { .. })
     ));
 }
 
@@ -493,14 +502,14 @@ fn answers_the_same_in_storage_that_held_another_plan() {
     let fits = behind(plain(0, 1, 1), &[(IO_TYPE_BITS, 4)]);
     let bare = behind(without_io, &[(MEMORY_32_BIT_TYPE_BITS, 16)]);
     let mut bus_storage = [BusStorage::EMPTY; 2];
-    let mut writes = [RegisterWrite::EMPTY; 64];
+    let mut writes = [RegisterWrite::PLACEHOLDER; 64];
     for functions in [&wide, &fits, &bare, &fits, &wide] {
         let reused = planned_in(functions, all_windows(), &mut bus_storage, &mut writes);
         let fresh = planned_in(
             functions,
             all_windows(),
             &mut [BusStorage::EMPTY; 2],
-            &mut [RegisterWrite::EMPTY; 64],
+            &mut [RegisterWrite::PLACEHOLDER; 64],
         );
         assert_eq!(reused, fresh);
     }
@@ -558,7 +567,7 @@ fn displays_the_window_refusals_with_each_space() {
             format!("function 10:02.1 needs {name} space, and no window of its bus provides it")
         );
         assert_eq!(
-            PlanError::WindowTooWide { function, space }.to_string(),
+            PlanError::WindowTooLarge { function, space }.to_string(),
             format!("the window of bridge 10:02.1 in {name} space cannot hold what is behind it")
         );
     }

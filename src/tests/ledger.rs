@@ -85,7 +85,7 @@ fn a_full_buffer_refuses_a_record() {
     ledger.record(window(0x1000, 0x100)).unwrap();
     assert_eq!(
         ledger.record(window(0x2000, 0x100)),
-        Err(RangeLedgerError::Full)
+        Err(RangeLedgerError::TooManyRanges)
     );
     assert_eq!(ledger.len(), 1);
 }
@@ -105,10 +105,13 @@ fn overlap_is_reported_before_a_full_buffer() {
 fn a_zero_capacity_ledger_is_full() {
     let mut storage: [Option<ResourceWindow>; 0] = [];
     let mut ledger = RangeLedger::new(&mut storage);
-    assert_eq!(ledger.record(window(0, 1)), Err(RangeLedgerError::Full));
+    assert_eq!(
+        ledger.record(window(0, 1)),
+        Err(RangeLedgerError::TooManyRanges)
+    );
     assert_eq!(
         ledger.allocate_top_down(window(0, 0x1000), 1, 1),
-        Err(RangeLedgerError::Full)
+        Err(RangeLedgerError::TooManyRanges)
     );
 }
 
@@ -164,7 +167,7 @@ fn allocation_fits_exactly_when_the_pool_is_the_size() {
     assert_eq!(ledger.allocate_top_down(pool, 0x1000, 0x1000), Ok(pool));
     assert_eq!(
         ledger.allocate_top_down(pool, 1, 1),
-        Err(RangeLedgerError::NoSpace)
+        Err(RangeLedgerError::NoRoom)
     );
 }
 
@@ -175,7 +178,7 @@ fn allocation_returns_no_space_when_the_pool_is_too_small() {
     let pool = window(0x1000, 0x100);
     assert_eq!(
         ledger.allocate_top_down(pool, 0x101, 1),
-        Err(RangeLedgerError::NoSpace)
+        Err(RangeLedgerError::NoRoom)
     );
     assert!(ledger.is_empty());
 }
@@ -187,7 +190,7 @@ fn allocation_returns_no_space_when_alignment_leaves_nothing_inside() {
     let pool = window(0x1010, 0xf0);
     assert_eq!(
         ledger.allocate_top_down(pool, 0x80, 0x1000),
-        Err(RangeLedgerError::NoSpace)
+        Err(RangeLedgerError::NoRoom)
     );
 }
 
@@ -199,7 +202,7 @@ fn allocation_returns_no_space_when_the_free_gap_is_too_small() {
     ledger.record(window(0x1100, 0x300)).unwrap();
     assert_eq!(
         ledger.allocate_top_down(pool, 0x200, 0x100),
-        Err(RangeLedgerError::NoSpace)
+        Err(RangeLedgerError::NoRoom)
     );
     assert_eq!(ledger.len(), 1);
 }
@@ -212,7 +215,7 @@ fn a_range_at_the_pool_base_blocks_every_candidate_without_underflow() {
     ledger.record(window(0, 0x1000)).unwrap();
     assert_eq!(
         ledger.allocate_top_down(pool, 0x10, 0x10),
-        Err(RangeLedgerError::NoSpace)
+        Err(RangeLedgerError::NoRoom)
     );
     let mut storage = [None; 3];
     let mut ledger = RangeLedger::new(&mut storage);
@@ -220,7 +223,7 @@ fn a_range_at_the_pool_base_blocks_every_candidate_without_underflow() {
     ledger.record(window(0x10, 0xff0)).unwrap();
     assert_eq!(
         ledger.allocate_top_down(pool, 0x10, 0x10),
-        Err(RangeLedgerError::NoSpace)
+        Err(RangeLedgerError::NoRoom)
     );
 }
 
@@ -269,7 +272,7 @@ fn a_full_ledger_refuses_allocation_before_searching() {
     ledger.record(window(0x9000, 0x10)).unwrap();
     assert_eq!(
         ledger.allocate_top_down(window(0x1000, 0x10), 0x1000, 1),
-        Err(RangeLedgerError::Full)
+        Err(RangeLedgerError::TooManyRanges)
     );
 }
 
@@ -317,16 +320,16 @@ fn display_names_both_ranges_for_an_overlap() {
 #[test]
 fn display_carries_a_message_for_every_other_variant() {
     for error in [
-        RangeLedgerError::NoSpace,
-        RangeLedgerError::Full,
+        RangeLedgerError::NoRoom,
+        RangeLedgerError::TooManyRanges,
         RangeLedgerError::InvalidAlignment,
         RangeLedgerError::ZeroSize,
     ] {
         assert!(!error.to_string().is_empty());
     }
     assert_ne!(
-        RangeLedgerError::NoSpace.to_string(),
-        RangeLedgerError::Full.to_string()
+        RangeLedgerError::NoRoom.to_string(),
+        RangeLedgerError::TooManyRanges.to_string()
     );
 }
 
@@ -353,6 +356,6 @@ fn a_request_larger_than_the_pool_limit_is_refused_without_underflow() {
     let pool = window(0x1000, 0x100);
     assert_eq!(
         ledger.allocate_top_down(pool, 0x2000, 1),
-        Err(RangeLedgerError::NoSpace)
+        Err(RangeLedgerError::NoRoom)
     );
 }

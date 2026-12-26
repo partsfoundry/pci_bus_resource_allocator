@@ -22,13 +22,13 @@ does not fit its bridge, or when a root window has no room. The crate reads no r
 and allocates nothing. Its one dependency is `pci_configuration_space`, whose types describe a
 function.
 
-- `BusRequest`, `FunctionRequest` and `BridgeRequest` describe each bus, function and bridge, and
-  `BusNumbers` gives the root bus number and the ceiling of the numbers.
+- `BusDescription`, `FunctionDescription` and `BridgeDescription` describe each bus, function and bridge, and
+  `BusNumberRange` gives the root bus number and the ceiling of the numbers.
 - `BusTopology::new` accepts buses that form one tree from the root bus, numbered as their bridges
   say, with base address registers that fit their headers. It returns the first refusal as a
   `TopologyError`.
 - A base address register or expansion ROM register uses the window of its own space, which
-  `RootResources` and every bridge above it must have. A prefetchable register uses the memory
+  `RootBusWindows` and every bridge above it must have. A prefetchable register uses the memory
   window where the prefetchable one is absent. The plan refuses a register that has neither.
 - A plan sizes each bridge window from the leaves up: the sum of what is behind it, rounded up to a
   multiple of the larger of two values. These are the largest alignment there and the granularity of
@@ -71,8 +71,8 @@ then the refusal of the same buses with the bridge pointing back at the root bus
 
 ```rust
 use pci_bus_resource_allocator::{
-    BridgeRequest, BusNumbers, BusRequest, BusStorage, BusTopology, FunctionKind,
-    FunctionRequest, PlanStorage, RegisterWrite, ResourceWindow, RootResources, TopologyError,
+    BridgeDescription, BusNumberRange, BusDescription, BusStorage, BusTopology, FunctionKind,
+    FunctionDescription, PlanStorage, RegisterWrite, ResourceWindow, RootBusWindows, TopologyError,
     plan_bus_resources,
 };
 use pci_configuration_space::{
@@ -106,7 +106,7 @@ else {
     panic!("the register was not sized");
 };
 
-let mut endpoint = FunctionRequest {
+let mut endpoint = FunctionDescription {
     bus_device_function: address,
     kind: FunctionKind::Endpoint,
     command: 0,
@@ -114,26 +114,26 @@ let mut endpoint = FunctionRequest {
     expansion_rom: None,
 };
 endpoint.base_address_registers[0] = Some(register);
-let mut link = BridgeRequest {
-    child_bus: Some(1),
+let mut link = BridgeDescription {
+    child_bus_index: Some(1),
     secondary_bus_number: 1,
     has_io_window: true,
     io_is_32_bit: false,
     has_prefetchable_memory_window: true,
     prefetchable_memory_is_64_bit: true,
 };
-let mut bridge = FunctionRequest {
+let mut bridge = FunctionDescription {
     bus_device_function: BusDeviceFunction::new(0, 1, 0).unwrap(),
     kind: FunctionKind::Bridge(link),
     base_address_registers: [None; 6],
     ..endpoint
 };
-let bus_numbers = BusNumbers::new(0, 256).unwrap();
+let bus_number_range = BusNumberRange::new(0, 256).unwrap();
 
 let (root, behind) = ([bridge], [endpoint]);
-let buses = [BusRequest { functions: &root }, BusRequest { functions: &behind }];
-let topology = BusTopology::new(&buses, bus_numbers).unwrap();
-let mut writes = [RegisterWrite::EMPTY; 22];
+let buses = [BusDescription { functions: &root }, BusDescription { functions: &behind }];
+let topology = BusTopology::new(&buses, bus_number_range).unwrap();
+let mut writes = [RegisterWrite::PLACEHOLDER; 22];
 let mut bus_storage = [BusStorage::EMPTY; 2];
 let mut ranges = [None; 7];
 let storage = PlanStorage {
@@ -142,24 +142,24 @@ let storage = PlanStorage {
     ranges: &mut ranges,
 };
 // The windows of the root bus. This host bridge has no I/O window and no prefetchable one.
-let root_resources = RootResources {
+let root_bus_windows = RootBusWindows {
     io: None,
     memory: ResourceWindow::new(0x8000_0000, 0x1000_0000),
     prefetchable_memory: None,
 };
-let plan = plan_bus_resources(&topology, root_resources, storage).unwrap();
+let plan = plan_bus_resources(&topology, root_bus_windows, storage).unwrap();
 // The register of the endpoint, at its new bus number, gets the top 4 KiB of the window that
 // the bridge forwards, which is the top 1 MiB of the root window.
 let placed = plan.iter().find(|write| write.register.offset() == 0x10).unwrap();
 assert_eq!((placed.function.bus(), placed.value), (1, 0x8fff_f000));
 
-link.child_bus = Some(0);
+link.child_bus_index = Some(0);
 bridge.kind = FunctionKind::Bridge(link);
 let root = [bridge];
-let buses = [BusRequest { functions: &root }, BusRequest { functions: &behind }];
+let buses = [BusDescription { functions: &root }, BusDescription { functions: &behind }];
 assert_eq!(
-    BusTopology::new(&buses, bus_numbers).unwrap_err(),
-    TopologyError::InvalidChildBus { function: bridge.bus_device_function, child_bus: 0 },
+    BusTopology::new(&buses, bus_number_range).unwrap_err(),
+    TopologyError::InvalidChildBus { function: bridge.bus_device_function, child_bus_index: 0 },
 );
 ```
 
@@ -287,7 +287,7 @@ The recorder writes each hunk's `Region:` line and replays the harness.
 - The planner can refuse a topology that has a valid assignment. It rounds a window up to its
   largest alignment, and it keeps a whole window below the lowest limit of what is behind it. A
   prefetchable register uses the memory window only where the prefetchable one is absent, not where
-  it is too small or full. `NoSpace` does not prove that no arrangement fits.
+  it is too small or full. `NoRoom` does not prove that no arrangement fits.
 
 ## Minimum Rust version
 

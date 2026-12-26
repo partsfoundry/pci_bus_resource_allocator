@@ -1,4 +1,4 @@
-//! Unit tests for the window types, the range ledger, the request types, the topology, the walk
+//! Unit tests for the window types, the range ledger, the description types, the topology, the walk
 //! over it, the plan, the window sizing and the assignment of addresses.
 
 mod allocation;
