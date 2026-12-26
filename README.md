@@ -233,13 +233,14 @@ Kani's toolchain raises. The answer is the last line:
 ```sh
 patch -p1 --no-backup-if-mismatch < falsifications/verification.an_accepted_window_stays_inside_the_address_space.patch
 cargo kani --harness verification::an_accepted_window_stays_inside_the_address_space --exact   # ends VERIFICATION:- FAILED
-git checkout -- src
+patch -R -p1 --no-backup-if-mismatch < falsifications/verification.an_accepted_window_stays_inside_the_address_space.patch
 ```
 
 That patch makes `limit_bus_address` return the base plus the size, one past the last
 address, and the harness's last-address assertion fails. You make a patch by recording it, not by typing
 it. Apply the weakening by hand, write the patch's prose head and `git diff -U3 -- src` into
-`falsifications/verification.<harness>.patch`, and restore the source with `git checkout -- src`.
+`falsifications/verification.<harness>.patch`, and restore the source with
+`patch -R -p1 --no-backup-if-mismatch < falsifications/verification.<harness>.patch`.
 Then run `falsify.py --record verification::<harness>` from a checkout of the shared workflows.
 The recorder writes each hunk's `Region:` line and replays the harness.
 
