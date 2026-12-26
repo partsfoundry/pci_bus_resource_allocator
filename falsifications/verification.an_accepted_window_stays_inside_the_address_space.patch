@@ -9,7 +9,7 @@ Region: 1 src/window.rs ResourceWindow::limit_bus_address sha256:73fb3eb8d1d4201
 diff --git a/src/window.rs b/src/window.rs
 --- a/src/window.rs
 +++ b/src/window.rs
-@@ -84,7 +84,7 @@
+@@ -96,7 +96,7 @@
      /// Name: ratified 2026-12-24 (UTC).
      #[must_use]
      pub const fn limit_bus_address(&self) -> u64 {

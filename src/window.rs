@@ -9,20 +9,20 @@ use core::fmt;
 
 /// The pool of address space a PCI function's window is drawn from.
 ///
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Names the three pools a PCI function's window can draw from; considered AddressSpace (the standard term, but the enum is about PCI resources) and BarSpace (pci_configuration_space's alias, which has two values).
+/// Name: ratified 2026-12-25 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ResourceSpace {
     /// Input and output port space.
     ///
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Follows BaseAddressRegisterSpace::Io in pci_configuration_space and the rule that io stays whole.
+    /// Name: ratified 2026-12-25 (UTC).
     Io,
     /// Memory-mapped space that a read may not skip or merge.
     ///
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Follows BaseAddressRegisterSpace::Memory in pci_configuration_space.
+    /// Name: ratified 2026-12-25 (UTC).
     Memory,
     /// Memory-mapped space that a read may merge, prefetch or reorder.
     ///
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Names the prefetchable memory window in the words PCI-to-PCI Bridge Architecture Specification 1.2 uses; considered Pmem, which is an abbreviation.
+    /// Name: ratified 2026-12-25 (UTC).
     PrefetchableMemory,
 }
 
@@ -46,7 +46,7 @@ impl fmt::Display for ResourceSpace {
 /// [`limit_bus_address`](Self::limit_bus_address). Every window the constructor accepts
 /// ends at or below `u64::MAX`.
 ///
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Follows the PCI specification's word window for a range a bridge forwards or a function decodes; considered AddressRange, which drops that a bridge window and a base address register window are the same kind of range.
+/// Name: ratified 2026-12-25 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ResourceWindow {
     base_bus_address: u64,
@@ -60,7 +60,7 @@ impl ResourceWindow {
     /// `base_bus_address + (size_bytes - 1)`, does not fit in a `u64`. A window that ends at
     /// `u64::MAX` is accepted.
     ///
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. The crate's constructor name; returns None for a zero size or an end past the 64-bit address space.
+    /// Name: ratified 2026-12-25 (UTC).
     #[must_use]
     pub const fn new(base_bus_address: u64, size_bytes: u64) -> Option<Self> {
         if size_bytes == 0 {
@@ -85,7 +85,7 @@ impl ResourceWindow {
 
     /// The number of bytes the window spans; never zero.
     ///
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. Follows BaseAddressRegister::size_bytes and the unit rule that a size in bytes ends _bytes.
+    /// Name: ratified 2026-12-25 (UTC).
     #[must_use]
     pub const fn size_bytes(&self) -> u64 {
         self.size_bytes
@@ -104,7 +104,7 @@ impl ResourceWindow {
     /// Adjacent windows do not overlap, and a window overlaps itself. The comparison never adds
     /// one to a limit, so a window that ends at `u64::MAX` is safe.
     ///
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/61-bus-resource-allocator. A finite verb for a yes-or-no question; considered intersects, which is not the crate's word for two ranges sharing an address.
+    /// Name: ratified 2026-12-25 (UTC).
     #[must_use]
     pub const fn overlaps(&self, other: &ResourceWindow) -> bool {
         self.base_bus_address() <= other.limit_bus_address()

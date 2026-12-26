@@ -32,22 +32,22 @@ const COMMAND_DOUBLE_WORD: Register<u32> = Register::new(COMMAND_REGISTER.offset
 /// status register shares the double word, its half is zero, and a zero leaves its
 /// write-one-to-clear bits as they were.
 ///
-/// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names one write to a register in configuration space; considered ConfigurationWrite, which does not say that it is one register.
+/// Name: ratified 2026-12-25 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RegisterWrite {
     /// The function to write, at the address it answers at when this write is applied.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names what it holds.
+    /// Name: ratified 2026-12-25 (UTC).
     pub function: BusDeviceFunction,
 
     /// The register to write.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names what it holds.
+    /// Name: ratified 2026-12-25 (UTC).
     pub register: Register<u32>,
 
     /// The value to write.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names what it holds.
+    /// Name: ratified 2026-12-25 (UTC).
     pub value: u32,
 }
 
@@ -55,7 +55,7 @@ impl RegisterWrite {
     /// The entry to fill a write slice with: a zero for the vendor identification of function
     /// 00:00.0. That register is read-only, so applying an unused entry by mistake changes nothing.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names the entry of a slice nothing was written to; considered Placeholder, which is longer for the same thing.
+    /// Name: ratified 2026-12-25 (UTC).
     pub const PLACEHOLDER: Self = Self {
         function: match BusDeviceFunction::new(0, 0, 0) {
             Ok(function) => function,
@@ -68,7 +68,7 @@ impl RegisterWrite {
 
 /// What the planner keeps for one bus while it works.
 ///
-/// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names the storage the planner keeps for one bus; considered BusState, which reads as the state of the machine.
+/// Name: ratified 2026-12-25 (UTC).
 #[derive(Debug, Clone, Copy)]
 pub struct BusStorage {
     /// The bridge that names this bus. It means nothing for bus 0.
@@ -88,7 +88,7 @@ pub struct BusStorage {
 impl BusStorage {
     /// The entry to fill a bus slice with.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names the entry of a slice nothing was written to; considered Placeholder, which is longer for the same thing.
+    /// Name: ratified 2026-12-25 (UTC).
     pub const EMPTY: Self = Self {
         holder: FunctionPosition { bus: 0, index: 0 },
         bridges_behind: 0,
@@ -109,108 +109,108 @@ impl BusStorage {
 
 /// The storage a caller lends to one plan.
 ///
-/// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names the storage a caller lends to one plan; considered PlanBuffers, which says less about who owns it.
+/// Name: ratified 2026-12-25 (UTC).
 #[derive(Debug)]
 pub struct PlanStorage<'a> {
     /// Where the writes of the plan go. 9 entries for each endpoint and 13 for each bridge always
     /// suffice.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names what each entry holds.
+    /// Name: ratified 2026-12-25 (UTC).
     pub writes: &'a mut [RegisterWrite],
 
     /// One entry per bus of the topology. A longer slice is fine.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names what each entry holds.
+    /// Name: ratified 2026-12-25 (UTC).
     pub buses: &'a mut [BusStorage],
 
     /// The planner keeps the ranges of one bus at a time here. 7 entries for each endpoint and 5
     /// for each bridge of the fullest bus always suffice. What the slice holds afterward is
     /// unspecified.
     ///
-    /// Name: provisional, minted 2026-12-25 (UTC) by lane/3-addresses. Names what each entry holds.
+    /// Name: ratified 2026-12-25 (UTC).
     pub ranges: &'a mut [Option<ResourceWindow>],
 }
 
 /// Why [`plan_bus_resources`] has no plan.
 ///
-/// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names the refusals of plan_bus_resources; follows the crate's error enum naming.
+/// Name: ratified 2026-12-25 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PlanError {
     /// [`PlanStorage::buses`] is shorter than the topology.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names the field of PlanStorage that is too short.
+    /// Name: ratified 2026-12-25 (UTC).
     TooManyBuses {
         /// The length that suffices.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names the length that suffices.
+        /// Name: ratified 2026-12-25 (UTC).
         needed: usize,
     },
 
     /// [`PlanStorage::writes`] is shorter than the plan.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names the field of PlanStorage that is too short.
+    /// Name: ratified 2026-12-25 (UTC).
     TooManyWrites {
         /// The length that suffices.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names the length that suffices.
+        /// Name: ratified 2026-12-25 (UTC).
         needed: usize,
     },
 
     /// A base address register or expansion read-only memory (ROM) register has no window to go
     /// in.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Names the refusal of a request that no window of its bus can hold; considered NoWindow, which reads as a missing register.
+    /// Name: ratified 2026-12-25 (UTC).
     WindowUnavailable {
         /// The function, at the address the caller gave.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Names the function at fault and the space it needed.
+        /// Name: ratified 2026-12-25 (UTC).
         function: BusDeviceFunction,
         /// The space the register wanted.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Names the function at fault and the space it needed.
+        /// Name: ratified 2026-12-25 (UTC).
         space: ResourceSpace,
     },
 
     /// The window is larger than the addresses that the bridge's own registers, or the registers
     /// behind it, can take.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Names the refusal of a window that the registers of a bridge cannot describe; considered WindowTooLarge, which hides that the limit is the width of the registers.
+    /// Name: ratified 2026-12-25 (UTC).
     WindowTooLarge {
         /// The bridge, at the address the caller gave.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Names the function at fault and the space it needed.
+        /// Name: ratified 2026-12-25 (UTC).
         function: BusDeviceFunction,
         /// The space of the window.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/3-window-sizes. Names the function at fault and the space it needed.
+        /// Name: ratified 2026-12-25 (UTC).
         space: ResourceSpace,
     },
 
     /// [`PlanStorage::ranges`] is shorter than the requests of the fullest bus.
     ///
-    /// Name: provisional, minted 2026-12-25 (UTC) by lane/3-addresses. Names the field of PlanStorage that is too short.
+    /// Name: ratified 2026-12-25 (UTC).
     TooManyRanges {
         /// The length that suffices.
         ///
-        /// Name: provisional, minted 2026-12-25 (UTC) by lane/3-addresses. Names the length that suffices.
+        /// Name: ratified 2026-12-25 (UTC).
         needed: usize,
     },
 
     /// A window of the root bus has no room for a register or a bridge window.
     ///
-    /// Name: provisional, minted 2026-12-25 (UTC) by lane/3-addresses. Names the refusal of a request that its window has no room for; follows RangeLedgerError.
+    /// Name: ratified 2026-12-25 (UTC).
     NoRoom {
         /// The function, at the address the caller gave. It is an endpoint or bridge on the root
         /// bus. A bridge is named for its window as well as for its own registers. The planner
         /// places requests from the largest alignment down and does not search for another
         /// arrangement, so this refusal does not prove that none exists.
         ///
-        /// Name: provisional, minted 2026-12-25 (UTC) by lane/3-addresses. Names the function that found no room and the space it needed.
+        /// Name: ratified 2026-12-25 (UTC).
         function: BusDeviceFunction,
         /// The space of the window that has no room.
         ///
-        /// Name: provisional, minted 2026-12-25 (UTC) by lane/3-addresses. Names the function that found no room and the space it needed.
+        /// Name: ratified 2026-12-25 (UTC).
         space: ResourceSpace,
     },
 }
@@ -285,7 +285,7 @@ impl core::error::Error for PlanError {}
 /// - [`PlanError::TooManyWrites`]: [`PlanStorage::writes`] is shorter than the plan. It carries the
 ///   length of the whole plan, so an empty slice works as a question.
 ///
-/// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-numbers. Names what the function plans, in the words of the crate name.
+/// Name: ratified 2026-12-25 (UTC).
 pub fn plan_bus_resources<'a>(
     topology: &BusTopology<'_>,
     root_bus_windows: RootBusWindows,

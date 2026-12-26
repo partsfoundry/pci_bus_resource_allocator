@@ -4,7 +4,7 @@ The defect: `RangeLedger::allocate_top_down` stops rounding the candidate base d
 
 Expected to fail: the harness's check that the returned base is a multiple of the alignment.
 
-Region: 1 src/ledger.rs RangeLedger::allocate_top_down sha256:af0abdf5811b271dd17c99d0da329418297f6fb93144f410ac05ca290ffde5bd
+Region: 1 src/ledger.rs RangeLedger::allocate_top_down sha256:cb7114162a1ebd87c6eb3ee867786fdea6a323a47b05734fddba1e95d05c2132
 
 diff --git a/src/ledger.rs b/src/ledger.rs
 --- a/src/ledger.rs

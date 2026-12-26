@@ -10,7 +10,7 @@ diff --git a/src/allocation.rs b/src/allocation.rs
 index 2e048b0..5c99d1d 100644
 --- a/src/allocation.rs
 +++ b/src/allocation.rs
-@@ -306,9 +306,8 @@
+@@ -314,9 +314,8 @@
      let base = (base_bus_address >> 8) as u32 & 0xf0;
      let limit = (limit_bus_address >> 8) as u32 & 0xf0;
      let base_upper = (base_bus_address >> 16) as u32 & 0xffff;

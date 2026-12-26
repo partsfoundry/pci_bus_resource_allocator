@@ -9,7 +9,7 @@ Region: 1 src/sizing.rs window_requirement sha256:ae6d4f85c6b8a525d73ee5ea9e9673
 diff --git a/src/sizing.rs b/src/sizing.rs
 --- a/src/sizing.rs
 +++ b/src/sizing.rs
-@@ -282,7 +282,7 @@
+@@ -333,7 +333,7 @@
      let alignment_bytes = behind.alignment_bytes.max(granularity_bytes);
      // The alignment is a power of two, so a mask rounds up to a multiple of it.
      let mask = u128::from(alignment_bytes) - 1;

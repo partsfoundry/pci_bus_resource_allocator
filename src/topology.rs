@@ -14,7 +14,7 @@ use crate::request::{
 
 /// A description of buses that passed every check of [`BusTopology::new`].
 ///
-/// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the validated tree of buses; considered BusTree, which is less common in the PCI literature.
+/// Name: ratified 2026-12-25 (UTC).
 #[derive(Debug, Clone, Copy)]
 pub struct BusTopology<'a> {
     buses: &'a [BusDescription<'a>],
@@ -44,7 +44,7 @@ impl<'a> BusTopology<'a> {
     ///    [`TopologyError::UpperHalfOccupied`]: a base address register is where the header of its
     ///    function has no room for it.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. The crate's constructor name; refuses a description that is not one tree of buses, numbered as its bridges say, with registers that fit their headers.
+    /// Name: ratified 2026-12-25 (UTC).
     pub fn new(
         buses: &'a [BusDescription<'a>],
         bus_number_range: BusNumberRange,
@@ -64,7 +64,7 @@ impl<'a> BusTopology<'a> {
 
     /// The buses the topology was built from.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the values the topology was built from.
+    /// Name: ratified 2026-12-25 (UTC).
     #[must_use]
     pub const fn buses(&self) -> &'a [BusDescription<'a>] {
         self.buses
@@ -72,7 +72,7 @@ impl<'a> BusTopology<'a> {
 
     /// The bus numbers the topology was checked against.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the values the topology was built from.
+    /// Name: ratified 2026-12-25 (UTC).
     #[must_use]
     pub const fn bus_number_range(&self) -> BusNumberRange {
         self.bus_number_range
@@ -81,150 +81,150 @@ impl<'a> BusTopology<'a> {
 
 /// Why [`BusTopology::new`] refused a description.
 ///
-/// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the refusals of BusTopology::new; follows the crate's error enum naming.
+/// Name: ratified 2026-12-25 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TopologyError {
     /// The slice of buses is empty.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the refusal of the check it reports.
+    /// Name: ratified 2026-12-25 (UTC).
     NoRootBus,
 
     /// The root bus and the bridges do not fit below the ceiling.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the refusal of the check it reports.
+    /// Name: ratified 2026-12-25 (UTC).
     TooManyBridges {
         /// The first bridge in slice order.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the function at that address.
+        /// Name: ratified 2026-12-25 (UTC).
         function: BusDeviceFunction,
         /// The ceiling of the bus numbers.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the ceiling of the BusNumberRange.
+        /// Name: ratified 2026-12-25 (UTC).
         ceiling: u16,
     },
 
     /// A bridge names the root bus or a bus outside the slice.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the refusal of the check it reports.
+    /// Name: ratified 2026-12-25 (UTC).
     InvalidChildBus {
         /// The bridge.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the function at that address.
+        /// Name: ratified 2026-12-25 (UTC).
         function: BusDeviceFunction,
         /// The bus index the bridge names.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the child_bus_index of the bridge.
+        /// Name: ratified 2026-12-25 (UTC).
         child_bus_index: usize,
     },
 
     /// A bridge names a bus that an earlier bridge already names.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the refusal of the check it reports.
+    /// Name: ratified 2026-12-25 (UTC).
     DuplicateChildBus {
         /// The later bridge.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the function at that address.
+        /// Name: ratified 2026-12-25 (UTC).
         function: BusDeviceFunction,
         /// The bus index the bridge names.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the child_bus_index of the bridge.
+        /// Name: ratified 2026-12-25 (UTC).
         child_bus_index: usize,
     },
 
     /// No chain of bridges leads from the root bus to this bus.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the refusal of the check it reports.
+    /// Name: ratified 2026-12-25 (UTC).
     UnreachableBus {
         /// The index of the bus.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the index of the bus.
+        /// Name: ratified 2026-12-25 (UTC).
         bus: usize,
     },
 
     /// A function is in another segment group than the first one.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the refusal of the check it reports.
+    /// Name: ratified 2026-12-25 (UTC).
     MixedSegmentGroups {
         /// The function.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the function at that address.
+        /// Name: ratified 2026-12-25 (UTC).
         function: BusDeviceFunction,
     },
 
     /// A function is not on the bus number of the bus that holds it.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the refusal of the check it reports.
+    /// Name: ratified 2026-12-25 (UTC).
     BusNumberMismatch {
         /// The function.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the function at that address.
+        /// Name: ratified 2026-12-25 (UTC).
         function: BusDeviceFunction,
         /// The bus number of the bus that holds the function.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the bus number expected.
+        /// Name: ratified 2026-12-25 (UTC).
         expected: u8,
     },
 
     /// Two buses have one bus number.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the refusal of the check it reports.
+    /// Name: ratified 2026-12-25 (UTC).
     DuplicateBusNumber {
         /// The first function of the later bus.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the function at that address.
+        /// Name: ratified 2026-12-25 (UTC).
         function: BusDeviceFunction,
     },
 
     /// A bus describes one function twice.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the refusal of the check it reports.
+    /// Name: ratified 2026-12-25 (UTC).
     DuplicateFunction {
         /// The later of the two.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the function at that address.
+        /// Name: ratified 2026-12-25 (UTC).
         function: BusDeviceFunction,
     },
 
     /// A base address register is in a slot that the header does not have.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the refusal of the check it reports.
+    /// Name: ratified 2026-12-25 (UTC).
     SlotOutOfRange {
         /// The function.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the function at that address.
+        /// Name: ratified 2026-12-25 (UTC).
         function: BusDeviceFunction,
         /// The slot of the register.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the base address register slot.
+        /// Name: ratified 2026-12-25 (UTC).
         slot: usize,
     },
 
     /// A 64-bit base address register is in the last slot of the header, with none left for its upper half.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the refusal of the check it reports.
+    /// Name: ratified 2026-12-25 (UTC).
     UpperHalfOutOfRange {
         /// The function.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the function at that address.
+        /// Name: ratified 2026-12-25 (UTC).
         function: BusDeviceFunction,
         /// The slot of the 64-bit register itself, not of its upper half.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the base address register slot.
+        /// Name: ratified 2026-12-25 (UTC).
         slot: usize,
     },
 
     /// The slot for the upper half of a 64-bit base address register holds a register.
     ///
-    /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names the refusal of the check it reports.
+    /// Name: ratified 2026-12-25 (UTC).
     UpperHalfOccupied {
         /// The function.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the function at that address.
+        /// Name: ratified 2026-12-25 (UTC).
         function: BusDeviceFunction,
         /// The slot of the 64-bit register itself, not of its upper half.
         ///
-        /// Name: provisional, minted 2026-12-24 (UTC) by lane/2-bus-topology. Names what it holds, the base address register slot.
+        /// Name: ratified 2026-12-25 (UTC).
         slot: usize,
     },
 }
