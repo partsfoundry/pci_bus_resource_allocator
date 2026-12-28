@@ -22,7 +22,7 @@ jobs:
   # Kani, the falsification replay and, for a crate that depends on loom, its loom models. A crate
   # whose models need a preemption bound passes `loom-max-preemptions: <n>` under `with:`.
   proofs:
-    uses: partsfoundry/crate-workflows/.github/workflows/proofs.yml@894ab0b3168d3c16732504d09461661967a17da0 # v36
+    uses: partsfoundry/crate-workflows/.github/workflows/proofs.yml@01f2f87a74da1803935d72cf4034a127aa79a900 # v40
     with:
       # A crate started from this scaffold records its first patch, so every hunk carries a Region: line.
       require-falsification-regions: true
