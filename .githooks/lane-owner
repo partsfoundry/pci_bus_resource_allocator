@@ -14,8 +14,8 @@
 # is not restated here.
 #
 # A `lane.owner` in the clone's shared `.git/config` is not a lane owner. Every worktree of the
-# clone reads it, so it cannot say which lane it was taken for; `script/claim` and the queue write
-# the per-worktree value only. The hook therefore reads the worktree's own value and ignores the
+# clone reads it, so it cannot say which lane it was taken for; whoever takes a lane writes the
+# per-worktree value only. The hook therefore reads the worktree's own value and ignores the
 # shared one, which is what "unset" means below (nifeos/agent_workflow#59). Where a shared value
 # sits beside a worktree value, the refusal names it and the command that removes it.
 #
@@ -46,15 +46,15 @@
 #     for only there passes as unowned, and nothing points at the stray value until a worktree
 #     value sits beside it.
 #   - `git config --worktree` fails where `extensions.worktreeConfig` is off, so the lane reads as
-#     unset there; `script/claim` cannot have written a worktree value either.
+#     unset there; no worktree value can have been written there either.
 #
 # Self-test: helpers/lane-owner-selftest.sh, run by script/lint.
 
 hook="${1:-lane-owner}"
 
-# The lane owner is the worktree's own value, the one `script/claim` and skills/queue write. A
-# value in the clone's shared `.git/config` is read by every worktree, so it names no lane and is
-# never compared (nifeos/agent_workflow#59).
+# The lane owner is the worktree's own value, the one written when the lane is taken. A value in the
+# clone's shared `.git/config` is read by every worktree, so it names no lane and is never compared
+# (nifeos/agent_workflow#59).
 owner="$(git config --worktree lane.owner 2>/dev/null || true)"
 [ -n "$owner" ] || exit 0
 shared="$(git config --local --get lane.owner 2>/dev/null || true)"
